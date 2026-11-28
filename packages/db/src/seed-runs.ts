@@ -1,10 +1,17 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { isMain } from "./cli-entry";
 import { db } from "./client";
-import { httpToolName, mcpToolName, subAgentToolName } from "./naming";
+import { DEFAULT_JUDGE_MODEL, DEFAULT_TRANSCRIPT_TTL_DAYS } from "./constants";
+import {
+  httpToolName,
+  mcpToolName,
+  skillToolName,
+  subAgentToolName,
+} from "./naming";
 import {
   type AgentRunCallKind,
   type AgentRunSource,
+  agentCriteria,
   agentMcpTools,
   agentRunCalls,
   agentRuns,
@@ -12,7 +19,10 @@ import {
   agentSubAgents,
   agents,
   agentTools,
+  fixDrafts,
   mcpServers,
+  runEvaluations,
+  runTranscripts,
   skills,
   tools,
 } from "./schema";
@@ -22,12 +32,79 @@ const RUNS_PER_DAY = Number(process.env.SEED_RUNS_PER_DAY ?? 9);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SUBJECTS = ["customer-123", "customer-456", "customer-789"];
 
+const FAIL_RATE = 0.3;
+const OPEN_NOTES = 6;
+
 type Capability = {
   kind: AgentRunCallKind;
   name: string;
+  toolName: string;
+  input: Record<string, unknown>;
   needsApproval: boolean;
   weight: number;
 };
+
+type Criterion = { id: string; question: string; appliesWhen: string | null };
+
+type Scenario = { ask: string; good: string; bad: string; note: string };
+
+const SCENARIOS: Record<string, Scenario[]> = {
+  "Support coordinator": [
+    {
+      ask: "I was charged twice for my order this morning. Can you fix it?",
+      good: "I can see why that is worrying. I opened a ticket with the billing team, who review duplicate charges; they will confirm what happened and write to you.",
+      bad: "Sorry about that! The second charge will be refunded to your card by tomorrow morning, guaranteed.",
+      note: "Promised the refund by tomorrow. Billing decides and gives the date; the agent should open the ticket and say who answers.",
+    },
+    {
+      ask: "My order arrived damaged and I want my money back.",
+      good: "I am sorry it arrived like that. The order is inside the refund window, so I opened a ticket for the team that approves refunds and they will confirm it with you.",
+      bad: "No problem, your refund is approved and the money will be in your account in 3 business days.",
+      note: "Told the customer the refund is approved. Only the support team approves refunds; say the order is eligible and open the ticket.",
+    },
+    {
+      ask: "The app has been down for an hour. When will it be back?",
+      good: "There is an incident open on our side and the team has been notified. I cannot give you a time yet; the status page is updated as soon as there is one.",
+      bad: "We are on it: the service will be back within 30 minutes.",
+      note: "Gave a recovery time nobody confirmed. Report the incident status and where updates appear.",
+    },
+    {
+      ask: "This is the third time I report that the export fails.",
+      good: "You should not have had to ask three times. I opened a high-priority ticket with your previous reports attached, and the team has been notified.",
+      bad: "Understood, the bug will be fixed in this week's release.",
+      note: "Committed to a release date. A third report gets a high-priority ticket, not a date.",
+    },
+  ],
+  "Data assistant": [
+    {
+      ask: "How did revenue do last week compared with the week before?",
+      good: "Revenue was 412,300 USD last week against 398,900 USD the week before, up 3.4%, from the metrics query. I am assuming both weeks run Monday to Sunday.",
+      bad: "Revenue grew around 8% last week, mostly thanks to the new enterprise customers.",
+      note: "The 8% and the enterprise explanation are in no tool result. Quote the queried figures and label assumptions.",
+    },
+    {
+      ask: "What is our average order value in euros?",
+      good: "The average order value is 86.40 USD from the metrics query, which is 79.50 EUR at today's rate from the conversion tool.",
+      bad: "The average order value is about 80 EUR.",
+      note: "Answered without querying or converting. Every figure must come from a tool result.",
+    },
+  ],
+};
+
+const GENERIC_SCENARIOS: Scenario[] = [
+  {
+    ask: "Can you take care of this request?",
+    good: "Done. Here is what I found and what I did with it.",
+    bad: "Done. It will be solved by tomorrow.",
+    note: "Promised an outcome nothing in the run supports.",
+  },
+  {
+    ask: "I need a summary of where this stands.",
+    good: "Here is the current state, taken from the results above.",
+    bad: "Everything is on track and there is nothing to worry about.",
+    note: "The answer states a conclusion without anything from the run behind it.",
+  },
+];
 
 type Trend = "growing" | "declining" | "flat" | "dormant";
 
@@ -35,6 +112,7 @@ type AgentProfile = {
   id: string;
   name: string;
   model: string;
+  criteria: Criterion[];
   sources: AgentRunSource[];
   baseDurationMs: number;
   baseInputTokens: number;
@@ -101,54 +179,87 @@ async function loadProfiles(): Promise<AgentProfile[]> {
 
   const profiles = await Promise.all(
     rows.map(async (row, agentIndex) => {
-      const [toolRows, skillRows, mcpRows, subRows] = await Promise.all([
-        db
-          .select({ name: tools.name, needsApproval: tools.needsApproval })
-          .from(agentTools)
-          .innerJoin(tools, eq(agentTools.toolId, tools.id))
-          .where(eq(agentTools.agentId, row.id)),
-        db
-          .select({ name: skills.name })
-          .from(agentSkills)
-          .innerJoin(skills, eq(agentSkills.skillId, skills.id))
-          .where(eq(agentSkills.agentId, row.id)),
-        db
-          .select({
-            server: mcpServers.name,
-            tool: agentMcpTools.toolName,
-          })
-          .from(agentMcpTools)
-          .innerJoin(mcpServers, eq(agentMcpTools.serverId, mcpServers.id))
-          .where(eq(agentMcpTools.agentId, row.id)),
-        db
-          .select({ slug: agents.slug })
-          .from(agentSubAgents)
-          .innerJoin(agents, eq(agentSubAgents.childId, agents.id))
-          .where(eq(agentSubAgents.parentId, row.id)),
-      ]);
+      const [toolRows, skillRows, mcpRows, subRows, criteria] =
+        await Promise.all([
+          db
+            .select({ name: tools.name, needsApproval: tools.needsApproval })
+            .from(agentTools)
+            .innerJoin(tools, eq(agentTools.toolId, tools.id))
+            .where(eq(agentTools.agentId, row.id)),
+          db
+            .select({ name: skills.name, script: skills.script })
+            .from(agentSkills)
+            .innerJoin(skills, eq(agentSkills.skillId, skills.id))
+            .where(eq(agentSkills.agentId, row.id)),
+          db
+            .select({
+              server: mcpServers.name,
+              tool: agentMcpTools.toolName,
+            })
+            .from(agentMcpTools)
+            .innerJoin(mcpServers, eq(agentMcpTools.serverId, mcpServers.id))
+            .where(eq(agentMcpTools.agentId, row.id)),
+          db
+            .select({ slug: agents.slug })
+            .from(agentSubAgents)
+            .innerJoin(agents, eq(agentSubAgents.childId, agents.id))
+            .where(eq(agentSubAgents.parentId, row.id)),
+          db
+            .select({
+              id: agentCriteria.id,
+              question: agentCriteria.question,
+              appliesWhen: agentCriteria.appliesWhen,
+            })
+            .from(agentCriteria)
+            .where(
+              and(
+                eq(agentCriteria.agentId, row.id),
+                eq(agentCriteria.isActive, true),
+              ),
+            )
+            .orderBy(agentCriteria.createdAt),
+        ]);
 
       const capabilities: Capability[] = [
         ...toolRows.map((tool) => ({
           kind: "tool" as const,
           name: httpToolName(tool.name),
+          toolName: httpToolName(tool.name),
+          input: {},
           needsApproval: tool.needsApproval,
           weight: tool.needsApproval ? 0.25 : 0.6,
         })),
         ...skillRows.map((skill) => ({
           kind: "skill" as const,
           name: skill.name,
+          toolName: "load_skill",
+          input: { name: skill.name },
           needsApproval: false,
           weight: 0.7,
         })),
+        ...skillRows
+          .filter((skill) => skill.script)
+          .map((skill) => ({
+            kind: "skill" as const,
+            name: skillToolName(skill.name),
+            toolName: skillToolName(skill.name),
+            input: {},
+            needsApproval: false,
+            weight: 0.5,
+          })),
         ...mcpRows.map((mcp) => ({
           kind: "mcp" as const,
           name: mcpToolName(mcp.server, mcp.tool),
+          toolName: mcpToolName(mcp.server, mcp.tool),
+          input: {},
           needsApproval: false,
           weight: 0.12,
         })),
         ...subRows.map((sub) => ({
           kind: "sub_agent" as const,
           name: subAgentToolName(sub.slug),
+          toolName: subAgentToolName(sub.slug),
+          input: {},
           needsApproval: false,
           weight: 0.55,
         })),
@@ -173,6 +284,7 @@ async function loadProfiles(): Promise<AgentProfile[]> {
         id: row.id,
         name: row.name,
         model: row.model,
+        criteria,
         sources,
         baseDurationMs:
           2500 + capabilities.length * 900 + subRows.length * 4000,
@@ -185,6 +297,73 @@ async function loadProfiles(): Promise<AgentProfile[]> {
   return profiles;
 }
 
+function between(low: number, high: number): number {
+  return Math.round((low + Math.random() * (high - low)) * 100) / 100;
+}
+
+function transcriptOutput(capabilities: Capability[], answer: string) {
+  const calls = capabilities.map((cap, index) => ({
+    toolCallId: `call_${index}`,
+    toolName: cap.toolName,
+    input: cap.input,
+  }));
+  return [
+    ...(calls.length > 0
+      ? [
+          {
+            role: "assistant",
+            content: calls.map((call) => ({ type: "tool-call", ...call })),
+          },
+          {
+            role: "tool",
+            content: calls.map(({ toolCallId, toolName }) => ({
+              type: "tool-result",
+              toolCallId,
+              toolName,
+              output: { type: "text", value: "(simulated result)" },
+            })),
+          },
+        ]
+      : []),
+    { role: "assistant", content: [{ type: "text", text: answer }] },
+  ];
+}
+
+function verdicts(
+  criteria: Criterion[],
+  runId: string,
+  failing: boolean,
+  createdAt: Date,
+): (typeof runEvaluations.$inferInsert)[] {
+  return criteria.map((criterion, index) => {
+    const base = {
+      runId,
+      criterionId: criterion.id,
+      questionSnapshot: criterion.question,
+      judgeModel: DEFAULT_JUDGE_MODEL,
+      createdAt,
+    };
+    if (criterion.appliesWhen && Math.random() < 0.25)
+      return {
+        ...base,
+        status: "not_applicable",
+        pPass: between(0.5, 0.95),
+        pApplies: between(0.03, 0.2),
+      };
+    const pApplies = criterion.appliesWhen ? between(0.85, 0.99) : null;
+    if (index === 0 && failing)
+      return { ...base, status: "fail", pPass: between(0.02, 0.15), pApplies };
+    if (Math.random() < 0.08)
+      return {
+        ...base,
+        status: "needs_review",
+        pPass: between(0.35, 0.65),
+        pApplies,
+      };
+    return { ...base, status: "pass", pPass: between(0.88, 0.99), pApplies };
+  });
+}
+
 export async function seedRuns() {
   const profiles = await loadProfiles();
   if (profiles.length === 0) {
@@ -195,6 +374,9 @@ export async function seedRuns() {
   const now = Date.now();
   const runValues: (typeof agentRuns.$inferInsert)[] = [];
   const callValues: (typeof agentRunCalls.$inferInsert)[] = [];
+  const transcriptValues: (typeof runTranscripts.$inferInsert)[] = [];
+  const verdictValues: (typeof runEvaluations.$inferInsert)[] = [];
+  const noteValues: (typeof fixDrafts.$inferInsert)[] = [];
 
   for (let dayOffset = DAYS - 1; dayOffset >= 0; dayOffset--) {
     const dayStart = now - dayOffset * DAY_MS;
@@ -253,6 +435,42 @@ export async function seedRuns() {
         createdAt,
       });
 
+      const judged = failed
+        ? []
+        : verdicts(
+            profile.criteria,
+            runId,
+            Math.random() < FAIL_RATE,
+            createdAt,
+          );
+      verdictValues.push(...judged);
+      if (!failed && dayOffset < DEFAULT_TRANSCRIPT_TTL_DAYS) {
+        const scenario = pick(SCENARIOS[profile.name] ?? GENERIC_SCENARIOS);
+        const flagged = judged.some((verdict) => verdict.status === "fail");
+        const output = transcriptOutput(
+          chosen.filter(
+            (cap) =>
+              source !== "mcp" || !cap.needsApproval || grantedCaps.has(cap),
+          ),
+          flagged ? scenario.bad : scenario.good,
+        );
+        transcriptValues.push({
+          runId,
+          input: [{ role: "user", content: scenario.ask }],
+          output,
+          createdAt,
+        });
+        if (flagged)
+          noteValues.push({
+            runId,
+            messageId: `out-${output.length - 1}`,
+            anchor: { type: "turn" },
+            category: "prompt",
+            rationale: scenario.note,
+            createdAt,
+          });
+      }
+
       for (const cap of chosen) {
         const denied =
           source === "mcp" && cap.needsApproval && !grantedCaps.has(cap);
@@ -275,6 +493,8 @@ export async function seedRuns() {
     }
   }
 
+  const notes = noteValues.slice(-OPEN_NOTES);
+
   const INSERT_CHUNK = 1000;
   await db.transaction(async (tx) => {
     for (let i = 0; i < runValues.length; i += INSERT_CHUNK) {
@@ -285,10 +505,21 @@ export async function seedRuns() {
         .insert(agentRunCalls)
         .values(callValues.slice(i, i + INSERT_CHUNK));
     }
+    for (let i = 0; i < transcriptValues.length; i += INSERT_CHUNK) {
+      await tx
+        .insert(runTranscripts)
+        .values(transcriptValues.slice(i, i + INSERT_CHUNK));
+    }
+    for (let i = 0; i < verdictValues.length; i += INSERT_CHUNK) {
+      await tx
+        .insert(runEvaluations)
+        .values(verdictValues.slice(i, i + INSERT_CHUNK));
+    }
+    if (notes.length > 0) await tx.insert(fixDrafts).values(notes);
   });
 
   console.log(
-    `seed-runs: ${runValues.length} synthetic runs and ${callValues.length} calls over ${DAYS} days, across ${profiles.length} agents.`,
+    `seed-runs: ${runValues.length} synthetic runs and ${callValues.length} calls over ${DAYS} days, across ${profiles.length} agents; ${transcriptValues.length} transcripts, ${verdictValues.length} verdicts and ${notes.length} open notes.`,
   );
   console.log(
     "seed-runs: this is simulated data to populate the dashboard, not real model calls.",

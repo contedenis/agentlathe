@@ -40,6 +40,7 @@ describe("NavMain", () => {
       "Knowledge",
       "Runs",
       "Metrics",
+      "Guide",
       "Settings",
     ]);
     for (const label of ["Build", "Library", "Review"])

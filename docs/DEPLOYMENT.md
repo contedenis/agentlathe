@@ -33,7 +33,7 @@ DATABASE_URL=postgres://postgres:postgres@localhost:5432/agentplatform \
 
 # 2. optional seed
 DATABASE_URL=postgres://postgres:postgres@localhost:5432/agentplatform \
-  pnpm --filter @agentlathe/db seed
+  pnpm --filter @agentlathe/db seed:demo
 
 # 3. env for the dev server
 cat > apps/web/.env.local <<'EOF'

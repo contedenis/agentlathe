@@ -508,6 +508,60 @@ async function seedDemoKnowledge() {
   );
 }
 
+const SCRIPT_SKILL = {
+  name: "Refund window",
+  description:
+    "Computes whether an order is still inside the 30-day refund window, from its delivery date.",
+  content:
+    "An order can be refunded up to 30 days after delivery. Never do the date arithmetic yourself: run the script with the delivery date and report what it returns.",
+  script: [
+    "const DAY = 24 * 60 * 60 * 1000;",
+    'const delivered = new Date(input.deliveredOn + "T00:00:00Z");',
+    'const today = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z");',
+    "const daysSince = Math.round((today - delivered) / DAY);",
+    "return {",
+    "  daysSinceDelivery: daysSince,",
+    "  insideWindow: daysSince <= 30,",
+    "  daysLeft: Math.max(0, 30 - daysSince),",
+    "};",
+  ].join("\n"),
+  inputSchema: {
+    type: "object",
+    properties: {
+      deliveredOn: {
+        type: "string",
+        description: "Delivery date, YYYY-MM-DD.",
+      },
+    },
+    required: ["deliveredOn"],
+  },
+};
+
+async function seedDemoScript() {
+  const [agent] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(eq(agents.name, KNOWLEDGE_AGENT));
+  const [existing] = await db
+    .select({ id: skills.id })
+    .from(skills)
+    .where(eq(skills.name, SCRIPT_SKILL.name));
+  if (!agent || existing) return;
+
+  await db.transaction(async (tx) => {
+    const [skill] = await tx
+      .insert(skills)
+      .values(SCRIPT_SKILL)
+      .returning({ id: skills.id });
+    await tx
+      .insert(agentSkills)
+      .values({ agentId: agent.id, skillId: skill.id });
+  });
+  console.log(
+    `seed-demo: the "${SCRIPT_SKILL.name}" skill, with a script, attached to ${KNOWLEDGE_AGENT}.`,
+  );
+}
+
 export async function seedDemo() {
   const [existing] = await db
     .select({ id: agents.id })
@@ -520,6 +574,7 @@ export async function seedDemo() {
     );
     await seedDemoExamples();
     await seedDemoKnowledge();
+    await seedDemoScript();
     return;
   }
 
@@ -637,6 +692,7 @@ export async function seedDemo() {
   });
   await seedDemoExamples();
   await seedDemoKnowledge();
+  await seedDemoScript();
 }
 
 if (isMain(import.meta.url)) {

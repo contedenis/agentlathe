@@ -75,20 +75,17 @@ Three services come up in order: `postgres` (with a health check), `migrator` (a
 
 Compose also publishes Postgres on `127.0.0.1:5432` so host-side tools (`psql`, a GUI) can reach it. If you already run a Postgres on that port, `docker compose up` fails with a port conflict — change or remove the `ports` entry of the `postgres` service in `docker-compose.yml`; the containers talk to each other over the compose network and do not need it.
 
-Seeding is optional. The `migrator` image carries the whole workspace, so run the seed scripts through it:
+Seeding is optional. The `migrator` image carries the whole workspace, so run the seed script through it:
 
 ```bash
-# one example agent, one skill, one HTTP tool
-docker compose run --rm migrator pnpm --filter @agentlathe/db seed
-
-# a fuller topology: 6 agents, 5 skills, 7 HTTP tools, sub-agents, an MCP server,
-# example memories, two paused schedules and a knowledge collection
+# 6 agents, 5 skills, 7 HTTP tools, sub-agents, an MCP server, example memories,
+# two paused schedules, a knowledge collection and a skill with a script
 docker compose run --rm migrator pnpm --filter @agentlathe/db seed:demo
 ```
 
-Both are idempotent — they check for their marker agent (`General assistant` / `General orchestrator`) and do nothing if it exists, except that `seed:demo` adds the example memories, schedules and knowledge collection to a demo seeded before they existed. The collection's document is indexed by the app's next scheduler tick, which calls the embeddings endpoint. The schedules are created paused, because every scheduled run calls the model: activate them in **Schedules**. There is also `seed:runs`, which fabricates synthetic run metrics, some with a subject, so the `/metrics` charts have something to draw; it makes no real model calls and is **not** idempotent.
+It is idempotent — it checks for its marker agent (`General orchestrator`) and does nothing if it exists, except that it adds the example memories, schedules, knowledge collection and scripted skill to a demo seeded before they existed. The collection's document is indexed by the app's next scheduler tick, which calls the embeddings endpoint. The schedules are created paused, because every scheduled run calls the model: activate them in **Schedules**. There is also `seed:runs`, which fabricates synthetic runs, some with a subject, so the review pages have something to show: metrics over the last 30 days, a transcript for the runs of the last 14, verdicts for the agents that have criteria, and a few open notes on runs that failed one. Run it after `seed:demo` to get all of it, including something for **Improve with builder** to read. It makes no real model calls, its conversations are canned and its verdicts invented, and it is **not** idempotent.
 
-The example tools they create point at a **public echo service** (httpbin.org / httpbingo.org) so the HTTP integration does something visible out of the box. If you chat with a seeded agent, whatever the model sends as tool input goes to a third party — swap those endpoints for your own before using the demo agents for anything real. The seeded model can be overridden with `SEED_MODEL`, which matters if you pointed `PROVIDER_BASE_URL` somewhere that does not serve OpenRouter's catalog — but compose does not forward `SEED_MODEL` from `.env` to the migrator, so pass it explicitly: `docker compose run --rm -e SEED_MODEL=... migrator pnpm --filter @agentlathe/db seed`.
+The example tools it creates point at a **public echo service** (httpbingo.org) so the HTTP integration does something visible out of the box. If you chat with a seeded agent, whatever the model sends as tool input goes to a third party — swap those endpoints for your own before using the demo agents for anything real. The seeded model can be overridden with `SEED_MODEL`, which matters if you pointed `PROVIDER_BASE_URL` somewhere that does not serve OpenRouter's catalog — but compose does not forward `SEED_MODEL` from `.env` to the migrator, so pass it explicitly: `docker compose run --rm -e SEED_MODEL=... migrator pnpm --filter @agentlathe/db seed:demo`.
 
 The `app` container is the Next.js standalone output, without pnpm or the workspace source — so `docker compose exec app pnpm ...` will not work. Use `docker compose run --rm migrator` for anything that needs the toolchain.
 

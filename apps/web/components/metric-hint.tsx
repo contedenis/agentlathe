@@ -14,15 +14,21 @@ export function Hint({
   trigger,
   children,
   className,
+  label,
 }: {
   trigger: ReactNode;
   children: ReactNode;
   className?: string;
+  label?: string;
 }) {
   return (
     <TooltipProvider>
       <Tooltip>
-        <TooltipTrigger className={cn("cursor-help", className)}>
+        <TooltipTrigger
+          type="button"
+          aria-label={label}
+          className={cn("cursor-help", className)}
+        >
           {trigger}
         </TooltipTrigger>
         <TooltipContent className="max-w-64 flex-col items-start gap-1 py-2 text-left leading-relaxed">
@@ -50,5 +56,23 @@ export function MetricHint({
         {children}
       </Hint>
     </span>
+  );
+}
+
+export function FieldHint({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <Hint
+      label={`About ${label}`}
+      trigger={<InfoIcon className="size-3.5" />}
+      className="inline-flex text-muted-foreground transition-colors hover:text-foreground"
+    >
+      {children}
+    </Hint>
   );
 }

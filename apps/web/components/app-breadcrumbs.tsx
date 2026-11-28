@@ -16,6 +16,7 @@ const SECTION_LABELS: Record<string, string> = {
   schedules: "Schedules",
   metrics: "Metrics",
   runs: "Runs",
+  guide: "Guide",
   settings: "Settings",
 };
 

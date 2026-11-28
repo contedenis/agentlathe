@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { RUN_EVALUATION_STATUSES } from "../../src/constants";
 import * as schema from "../../src/schema";
 import { AGENT_RUN_CALL_KINDS, AGENT_RUN_SOURCES } from "../../src/schema";
 
@@ -45,9 +46,9 @@ describe("seedRuns (requires Docker)", () => {
     await container.stop();
   });
 
-  it("inserts runs and calls for the agents from the base seed, honoring FKs and the legal enums", async () => {
-    const { seed } = await import("../../src/seed");
-    await seed();
+  it("inserts runs and calls for the demo agents, honoring FKs and the legal enums", async () => {
+    const { seedDemo } = await import("../../src/seed-demo");
+    await seedDemo();
 
     const activeAgents = await db
       .select({ id: schema.agents.id })
@@ -81,6 +82,74 @@ describe("seedRuns (requires Docker)", () => {
     for (const call of calls) {
       expect(runIds.has(call.runId)).toBe(true);
       expect(AGENT_RUN_CALL_KINDS).toContain(call.kind);
+    }
+  });
+
+  it("gives the demo agents a scripted skill, and their runs transcripts, verdicts and open notes", async () => {
+    const { seedDemo } = await import("../../src/seed-demo");
+    await seedDemo();
+    const [scripted] = await db
+      .select({ script: schema.skills.script, agent: schema.agents.name })
+      .from(schema.skills)
+      .innerJoin(
+        schema.agentSkills,
+        eq(schema.agentSkills.skillId, schema.skills.id),
+      )
+      .innerJoin(
+        schema.agents,
+        eq(schema.agents.id, schema.agentSkills.agentId),
+      )
+      .where(eq(schema.skills.name, "Refund window"));
+    expect(scripted).toMatchObject({ agent: "Support coordinator" });
+    expect(scripted.script).toContain("insideWindow");
+
+    await db.delete(schema.agentRuns);
+    const { seedRuns } = await import("../../src/seed-runs");
+    await seedRuns();
+
+    const runs = await db.select().from(schema.agentRuns);
+    const failedRuns = new Set(
+      runs.filter((run) => run.status === "error").map((run) => run.id),
+    );
+    const transcripts = await db.select().from(schema.runTranscripts);
+    expect(transcripts).toHaveLength(runs.length - failedRuns.size);
+
+    const criteria = await db.select().from(schema.agentCriteria);
+    const judged = new Set(criteria.map((criterion) => criterion.agentId));
+    const verdicts = await db.select().from(schema.runEvaluations);
+    expect(verdicts).toHaveLength(
+      runs
+        .filter((run) => !failedRuns.has(run.id))
+        .reduce(
+          (total, run) =>
+            total +
+            criteria.filter((criterion) => criterion.agentId === run.agentId)
+              .length,
+          0,
+        ),
+    );
+    for (const verdict of verdicts) {
+      expect(RUN_EVALUATION_STATUSES).toContain(verdict.status);
+      expect(verdict.questionSnapshot).toBe(
+        criteria.find((criterion) => criterion.id === verdict.criterionId)
+          ?.question,
+      );
+    }
+
+    const notes = await db.select().from(schema.fixDrafts);
+    const transcriptOf = new Map(transcripts.map((row) => [row.runId, row]));
+    for (const note of notes) {
+      const run = runs.find((candidate) => candidate.id === note.runId);
+      expect(judged.has(run?.agentId ?? "")).toBe(true);
+      expect(note.status).toBe("open");
+      const output = transcriptOf.get(note.runId)?.output as unknown[];
+      expect(note.messageId).toBe(`out-${output.length - 1}`);
+      expect(
+        verdicts.some(
+          (verdict) =>
+            verdict.runId === note.runId && verdict.status === "fail",
+        ),
+      ).toBe(true);
     }
   });
 });

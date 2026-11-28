@@ -2,6 +2,7 @@
 
 import { RUN_LABEL_MAX_LENGTH } from "@agentlathe/db/constants";
 import { MemorySettingsFields } from "@/components/forms/memory-settings-fields";
+import { FieldHint } from "@/components/metric-hint";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -43,7 +44,19 @@ export function MemoryConfig({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="memory-type">Memory</Label>
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="memory-type">Memory</Label>
+          <FieldHint label="memory types">
+            <span>Agent memory: one, shared by every run.</span>
+            <span>
+              Per subject: one for each customer, account or ticket a run acts
+              for, sent as x-subject-id.
+            </span>
+            <span>
+              Custom key: one, loaded only by requests that send its key.
+            </span>
+          </FieldHint>
+        </div>
         <Select
           value={type}
           items={MEMORY_TYPES.map((option) => ({
@@ -72,7 +85,14 @@ export function MemoryConfig({
 
       {type === "custom" && (
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="memory-key">x-memory-key</Label>
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="memory-key">x-memory-key</Label>
+            <FieldHint label="x-memory-key">
+              A header the caller sends with its request. Only requests whose
+              value matches this one load and change the memory. It is a
+              selector, not a password.
+            </FieldHint>
+          </div>
           <Input
             id="memory-key"
             value={value.memoryKey}

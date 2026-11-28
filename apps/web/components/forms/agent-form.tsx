@@ -7,6 +7,7 @@ import {
 } from "@agentlathe/db/naming";
 import { ExternalLinkIcon } from "lucide-react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
@@ -21,8 +22,16 @@ import {
   ToolPicker,
   type ToolPickerCatalogs,
 } from "@/components/forms/tool-picker";
+import { FieldHint } from "@/components/metric-hint";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -54,6 +63,23 @@ const SystemPromptCanvas = dynamic(
     ),
   },
 );
+
+function GuideLink({ section, topic }: { section: string; topic: string }) {
+  return (
+    <CardAction>
+      <Link
+        href={`/guide#${section}`}
+        target="_blank"
+        rel="noopener"
+        aria-label={`Guide: ${topic} (opens in a new tab)`}
+        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+      >
+        Guide
+        <ExternalLinkIcon className="size-3" />
+      </Link>
+    </CardAction>
+  );
+}
 
 export type AgentFormValues = {
   id: string;
@@ -209,6 +235,7 @@ export function AgentForm({
       <Card>
         <CardHeader>
           <CardTitle>Details</CardTitle>
+          <GuideLink section="first-agent" topic="your first agent" />
         </CardHeader>
         <CardContent className="flex flex-col gap-[18px]">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -246,7 +273,14 @@ export function AgentForm({
             </div>
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="model">Model (provider slug)</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="model">Model (provider slug)</Label>
+              <FieldHint label="Model">
+                The model that answers, from your provider&apos;s catalog. Its
+                context size sets how much memory and knowledge fit in a run,
+                and its price is what each run costs.
+              </FieldHint>
+            </div>
             <ModelCombobox
               id="model"
               value={model}
@@ -255,7 +289,14 @@ export function AgentForm({
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="description">Description</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="description">Description</Label>
+              <FieldHint label="Description">
+                This agent does not read it. Other agents read it to decide when
+                to use this one as a sub-agent, and MCP clients show it as the
+                description of its tool.
+              </FieldHint>
+            </div>
             <Textarea
               id="description"
               value={description}
@@ -304,7 +345,14 @@ export function AgentForm({
             </div>
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="maxSteps">Max steps</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="maxSteps">Max steps</Label>
+              <FieldHint label="Max steps">
+                A step is one call to the model, and each round of tool calls
+                takes one. The run ends when it reaches this number, finished or
+                not. Raise it for agents that chain many tools.
+              </FieldHint>
+            </div>
             <Input
               id="maxSteps"
               type="number"
@@ -322,6 +370,11 @@ export function AgentForm({
       <Card>
         <CardHeader>
           <CardTitle>Tools</CardTitle>
+          <CardDescription>
+            What the agent can do besides answering: call your APIs, use MCP
+            tools, follow skills, or hand a task to another agent.
+          </CardDescription>
+          <GuideLink section="tools" topic="tools" />
         </CardHeader>
         <CardContent>
           <ToolPicker
@@ -341,6 +394,11 @@ export function AgentForm({
       <Card>
         <CardHeader>
           <CardTitle>Memory</CardTitle>
+          <CardDescription>
+            Notes the agent writes while it works and reads again in later runs.
+            For documents you already have, use Knowledge.
+          </CardDescription>
+          <GuideLink section="memory" topic="memory" />
         </CardHeader>
         <CardContent>
           <MemoryConfig value={memory} onChange={setMemory} />
@@ -350,6 +408,11 @@ export function AgentForm({
       <Card>
         <CardHeader>
           <CardTitle>Knowledge</CardTitle>
+          <CardDescription>
+            Documents you upload for the agent to consult. It never changes
+            them; for what it learns on its own, use Memory.
+          </CardDescription>
+          <GuideLink section="knowledge" topic="knowledge" />
         </CardHeader>
         <CardContent>
           <KnowledgePicker
@@ -364,6 +427,11 @@ export function AgentForm({
       <Card>
         <CardHeader>
           <CardTitle>Recording and evaluation</CardTitle>
+          <CardDescription>
+            What is kept so you can review this agent, and whether a judge
+            checks its runs.
+          </CardDescription>
+          <GuideLink section="review" topic="recording and evaluation" />
         </CardHeader>
         <CardContent className="flex flex-col gap-[18px]">
           <div className="flex flex-col gap-1.5">

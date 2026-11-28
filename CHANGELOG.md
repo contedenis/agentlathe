@@ -4,6 +4,25 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-28
+
+### Added
+
+- **Guide.** The sidebar has a **Guide** page: how to set up a first agent, which option to use for what (system prompt, skills, tools, sub-agents, knowledge, memory), the kinds of memory with examples, knowledge's two modes, and answers to the usual "why did my agent…" questions. Each card of the agent form links to its section, in a new tab so the form keeps what you typed.
+- The agent form explains its less obvious fields in a tooltip next to them (ⓘ): the model, the description, max steps, each kind of tool, the memory types and the memory key. Each card also says in a line what it is for.
+
+### Changed
+
+- The demo seeds cover what the last releases added. `seed:demo` creates a skill with a script, also on a demo seeded before; `seed:runs` gives its synthetic runs a transcript, verdicts for the agents that have criteria and a few open notes, so the Runs page, the evaluation charts and **Improve with builder** have something to show. All of it is invented data, as before.
+
+### Removed
+
+- The minimal `seed` command (one agent, one skill, one HTTP tool). `seed:demo` creates everything it did and more, so there is one example set to choose instead of two.
+
+### Upgrading
+
+- No migration. If a script of yours runs `pnpm --filter @agentlathe/db seed`, run `seed:demo` instead. Databases seeded with it keep their "General assistant" agent, its skill and its tool: delete them by hand if you no longer want them.
+
 ## [0.7.1] - 2026-11-27
 
 ### Changed
@@ -188,7 +207,8 @@ What changed in each version of agentlathe, written for the people running an in
 
 First public release: agents defined in Postgres and exposed through an in-app Playground, an OpenAI-compatible `/v1` and one MCP endpoint per agent, with HTTP tools, MCP servers, skills, sub-agents and approval gates. Every call becomes a run you can read and annotate with fix drafts, and `/metrics` covers runs, latency, tokens and cost.
 
-[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/contedenis/agentlathe/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/contedenis/agentlathe/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/contedenis/agentlathe/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/contedenis/agentlathe/compare/v0.5.0...v0.6.0

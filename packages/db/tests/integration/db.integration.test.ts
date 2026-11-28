@@ -33,7 +33,7 @@ describe("db integration (requires Docker)", () => {
   }, 60000);
 
   afterAll(async () => {
-    // seed() opens its own Pool through client.ts: it must be closed or container.stop() breaks vitest.
+    // seedDemo() opens its own Pool through client.ts: it must be closed or container.stop() breaks vitest.
     const { closePool } = await import("../../src/client");
     await closePool();
     await pool.end();
@@ -658,35 +658,6 @@ describe("db integration (requires Docker)", () => {
           .insert(schema.memoryEntries)
           .values({ storeId: store.id, partitionKey: "nobody", shortId: "a1" }),
       ).rejects.toMatchObject({ cause: { code: "23503" } });
-    });
-  });
-
-  describe("seed", () => {
-    it("inserts the example agent linked to its skill and tool without violating constraints, and re-running it does not duplicate anything", async () => {
-      const { seed } = await import("../../src/seed");
-      await seed();
-      await seed();
-
-      const agentRows = await db
-        .select()
-        .from(schema.agents)
-        .where(eq(schema.agents.name, "General assistant"));
-      expect(agentRows).toHaveLength(1);
-      const agent = agentRows[0];
-
-      const [linkedSkills, linkedTools] = await Promise.all([
-        db
-          .select()
-          .from(schema.agentSkills)
-          .where(eq(schema.agentSkills.agentId, agent.id)),
-        db
-          .select()
-          .from(schema.agentTools)
-          .where(eq(schema.agentTools.agentId, agent.id)),
-      ]);
-
-      expect(linkedSkills).toHaveLength(1);
-      expect(linkedTools).toHaveLength(1);
     });
   });
 

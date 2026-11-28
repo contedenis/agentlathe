@@ -1,0 +1,535 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { PageHeader } from "@/components/page-header";
+
+const SECTIONS = [
+  { id: "first-agent", title: "Your first agent" },
+  { id: "what-goes-where", title: "What goes where" },
+  { id: "tools", title: "Tools" },
+  { id: "memory", title: "Memory" },
+  { id: "knowledge", title: "Knowledge" },
+  { id: "review", title: "Recording and evaluation" },
+  { id: "faq", title: "Questions" },
+] as const;
+
+type SectionId = (typeof SECTIONS)[number]["id"];
+
+function Section({ id, children }: { id: SectionId; children: ReactNode }) {
+  const title = SECTIONS.find((section) => section.id === id)?.title;
+  return (
+    <section id={id} className="flex scroll-mt-20 flex-col gap-3 border-t pt-6">
+      <h2 className="text-[17px] font-semibold tracking-[-0.015em]">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function H3({ children }: { children: ReactNode }) {
+  return <h3 className="mt-2 text-[14px] font-semibold">{children}</h3>;
+}
+
+function P({ children }: { children: ReactNode }) {
+  return (
+    <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+      {children}
+    </p>
+  );
+}
+
+function List({ children }: { children: ReactNode }) {
+  return (
+    <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[13.5px] leading-relaxed text-muted-foreground">
+      {children}
+    </ul>
+  );
+}
+
+function Steps({ children }: { children: ReactNode }) {
+  return (
+    <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-[13.5px] leading-relaxed text-muted-foreground">
+      {children}
+    </ol>
+  );
+}
+
+function B({ children }: { children: ReactNode }) {
+  return <strong className="font-medium text-foreground">{children}</strong>;
+}
+
+function C({ children }: { children: ReactNode }) {
+  return (
+    <code className="rounded bg-muted px-1 py-0.5 font-mono text-[12px] text-foreground">
+      {children}
+    </code>
+  );
+}
+
+function A({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link href={href} className="text-foreground underline underline-offset-2">
+      {children}
+    </Link>
+  );
+}
+
+function Table({
+  head,
+  rows,
+}: {
+  head: [string, string, ...string[]];
+  rows: [string, ...ReactNode[]][];
+}) {
+  return (
+    <div className="overflow-x-auto rounded-lg border">
+      <table className="w-full text-left text-[13px]">
+        <thead className="bg-muted/50 text-[12px] text-muted-foreground">
+          <tr>
+            {head.map((cell) => (
+              <th key={cell} className="px-3 py-2 font-medium">
+                {cell}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row[0]} className="border-t align-top">
+              {row.map((cell, cellIndex) => (
+                <td
+                  key={head[cellIndex]}
+                  className={
+                    cellIndex === 0
+                      ? "px-3 py-2 font-medium"
+                      : "px-3 py-2 text-muted-foreground"
+                  }
+                >
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Question({
+  question,
+  children,
+}: {
+  question: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="group rounded-lg border px-4 py-3">
+      <summary className="cursor-pointer text-[13.5px] font-medium">
+        {question}
+      </summary>
+      <div className="mt-2 flex flex-col gap-2">{children}</div>
+    </details>
+  );
+}
+
+export default function GuidePage() {
+  return (
+    <div className="flex max-w-3xl flex-col gap-6">
+      <PageHeader
+        eyebrow="Workshop · guide"
+        title="Guide"
+        description="How to set up an agent, which option does what, and when you need each one."
+      />
+
+      <nav
+        aria-label="Guide sections"
+        className="flex flex-wrap gap-x-4 gap-y-1.5 text-[13px]"
+      >
+        {SECTIONS.map((section) => (
+          <a
+            key={section.id}
+            href={`#${section.id}`}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            {section.title}
+          </a>
+        ))}
+      </nav>
+
+      <Section id="first-agent">
+        <P>
+          Start small: a prompt and a model are an agent. Add the rest only when
+          a run shows the agent needs it.
+        </P>
+        <Steps>
+          <li>
+            <A href="/agents/new">Agents → New agent</A>. Give it a name, pick a
+            model and write a system prompt that says what the agent is for, who
+            it talks to and what it must not do. If you set a builder model in{" "}
+            <A href="/settings">Settings</A>, <B>Describe it to the builder</B>{" "}
+            fills the form for you to review.
+          </li>
+          <li>
+            Save and try it in the <B>Playground</B> tab, with the kind of
+            messages it will really get.
+          </li>
+          <li>
+            When it needs to act or look something up, attach{" "}
+            <A href="#tools">tools</A>. When it needs your documents, attach{" "}
+            <A href="#knowledge">knowledge</A>. When it needs to remember things
+            between conversations, turn on <A href="#memory">memory</A>.
+          </li>
+          <li>
+            The <B>Connect</B> tab shows how to call it from your code (an
+            OpenAI-compatible API) or from an MCP client such as an editor.
+          </li>
+          <li>
+            Review what it did on <A href="/runs">Runs</A>: note what went wrong
+            with <B>Note a fix</B>, and write criteria in the <B>Evaluation</B>{" "}
+            tab so a judge checks every new run.
+          </li>
+        </Steps>
+      </Section>
+
+      <Section id="what-goes-where">
+        <P>
+          Most confusion comes from options that look alike. Pick by what you
+          want the agent to do:
+        </P>
+        <Table
+          head={["You want the agent to…", "Use"]}
+          rows={[
+            [
+              "Always behave a certain way, follow a few fixed rules",
+              <>
+                The <B>system prompt</B>
+              </>,
+            ],
+            [
+              "Follow a long procedure, but only in some conversations",
+              <>
+                A <A href="/skills">skill</A>. Only its name and description are
+                in every run; the text is read when the agent needs it.
+              </>,
+            ],
+            [
+              "Compute something exactly: dates, arithmetic, parsing",
+              "A skill with a script",
+            ],
+            [
+              "Read or change data in another system",
+              <>
+                An <A href="/tools">HTTP tool</A> or the tools of an{" "}
+                <A href="/mcp-servers">MCP server</A>
+              </>,
+            ],
+            [
+              "Hand a well-defined task to a specialist",
+              "Another agent, attached as a sub-agent",
+            ],
+            [
+              "Look things up in documents you have: manuals, policies, FAQs",
+              <>
+                <A href="/knowledge">Knowledge</A>, in <B>Search</B> mode
+              </>,
+            ],
+            [
+              "Keep a short reference in mind on every run",
+              <>
+                Knowledge in <B>Always read</B> mode, or the system prompt if it
+                is short and rarely changes
+              </>,
+            ],
+            [
+              "Remember what it learned in earlier runs",
+              <B key="memory">Memory</B>,
+            ],
+            [
+              "Run on its own, at a set time",
+              <>
+                A <A href="/schedules">schedule</A>
+              </>,
+            ],
+          ]}
+        />
+        <H3>Memory or knowledge?</H3>
+        <Table
+          head={["", "Knowledge", "Memory"]}
+          rows={[
+            [
+              "Who writes it",
+              "You, by uploading documents",
+              "The agent, while it works",
+            ],
+            [
+              "Size",
+              "Large: up to 20 MB per document",
+              "Small: 8,000 characters by default, 20,000 at most",
+            ],
+            [
+              "How the agent gets it",
+              "It searches for the passages it needs, or reads short collections whole",
+              "All of it is added to its instructions on every run",
+            ],
+            [
+              "When it changes",
+              "When you upload or delete a document",
+              "After each run that changed it, seen from the next run",
+            ],
+            [
+              "Example",
+              "The refund policy, a product manual",
+              "“This customer prefers email”, “The team deploys on Thursdays”",
+            ],
+          ]}
+        />
+      </Section>
+
+      <Section id="tools">
+        <P>
+          The agent picks a tool by its name and description, so a clear
+          description matters as much as the tool itself: say what it does and
+          when to use it.
+        </P>
+        <List>
+          <li>
+            <B>HTTP tools</B> call a URL of yours: the agent fills a JSON input
+            you describe with a schema, and gets the response text back. If the
+            call fails, the agent sees the error and can retry.
+          </li>
+          <li>
+            <B>MCP tools</B> come from an MCP server you register. You pick each
+            tool an agent may use; there is no &ldquo;all tools&rdquo; option,
+            so a new tool on the server never reaches an agent by surprise.
+          </li>
+          <li>
+            <B>Skills</B> are instructions the agent loads when it needs them.
+            Five long playbooks cost five lines of context until one is used. A
+            skill with a script also becomes a tool that runs code in a sandbox.
+          </li>
+          <li>
+            <B>Sub-agents</B> are other agents this one can hand a task to. The
+            sub-agent gets only the task, not the conversation, and its{" "}
+            <B>description</B> is what tells this agent when to use it.
+          </li>
+        </List>
+        <H3>Approvals</H3>
+        <P>
+          A tool that changes something (closes a ticket, sends an email) can
+          require approval. The Playground asks you before it runs; an MCP
+          client that supports it asks its user. Calls through the API,
+          schedules and sub-agents have nobody to ask, so the tool is denied and
+          the agent is told why.
+        </P>
+      </Section>
+
+      <Section id="memory">
+        <P>
+          Memory is a short list of notes the agent keeps between runs. At the
+          start of every run the notes are added to the end of its instructions;
+          during the run it can add, change or delete them. The changes are
+          saved when the run ends, so they show from the next run on, never in
+          the run that made them.
+        </P>
+        <H3>Which memory</H3>
+        <Table
+          head={["Memory", "What it is for", "Example"]}
+          rows={[
+            [
+              "Agent memory",
+              "One memory for every run. Everything the agent keeps is seen by every caller.",
+              "An internal assistant that learns the team's conventions",
+            ],
+            [
+              "Per subject",
+              "One memory for each subject, so what it learns about one is never shown to another.",
+              "A support agent that remembers each customer",
+            ],
+            [
+              "Custom key",
+              "One memory, loaded only when the request sends the key you set. Other calls run without it.",
+              "Production traffic sends the key; tests and one-off calls leave the memory alone",
+            ],
+          ]}
+        />
+        <H3>Subjects and keys</H3>
+        <P>
+          A <B>subject</B> is who or what a run acts for: a customer, an
+          account, a ticket. Your code sends it in the <C>x-subject-id</C>{" "}
+          header; in the Playground it is <B>Act as subject</B>, on a schedule{" "}
+          <B>Subject</B>. A custom-key memory reads the <C>x-memory-key</C>{" "}
+          header the same way. Both are labels, not passwords: anyone who can
+          call the agent can send any value, so put authentication in front of
+          the instance.
+        </P>
+        <P>
+          A run that lacks what its memory needs goes on without memory and says
+          so on its run page. It never fails for it.
+        </P>
+        <H3>Settings</H3>
+        <List>
+          <li>
+            <B>Purpose</B> tells the agent what to keep. Be specific:
+            &ldquo;What each customer told you about their plan, devices and
+            preferences&rdquo; works far better than &ldquo;Useful facts&rdquo;.
+          </li>
+          <li>
+            <B>Character limit</B> caps the memory, and with it what it adds to
+            every run. Past 90% the agent&apos;s model consolidates it down to
+            60%, merging and dropping notes. A merged or dropped note keeps its
+            history and can be restored.
+          </li>
+          <li>
+            <B>Require approval</B> holds the agent&apos;s changes until a
+            person approves them on the <A href="/memory">Memory</A> page. Use
+            it when the agent reads text from people you do not trust, who could
+            try to plant notes in it.
+          </li>
+        </List>
+        <P>
+          The <A href="/memory">Memory</A> page shows every memory: you can
+          read, edit, pin and restore notes, and see which run changed what.
+        </P>
+      </Section>
+
+      <Section id="knowledge">
+        <P>
+          Knowledge is documents an agent can consult. Create a collection in{" "}
+          <A href="/knowledge">Knowledge</A>, upload PDFs (with selectable
+          text), Markdown or plain text, and attach the collection to the agent.
+        </P>
+        <List>
+          <li>
+            <B>The collection&apos;s description</B> is what the agent reads to
+            decide when to search it. &ldquo;Refund, shipping and warranty
+            policies, current as of this year&rdquo; works better than
+            &ldquo;Policies&rdquo;.
+          </li>
+          <li>
+            <B>Check the extracted text</B> on a document&apos;s page: it is
+            what the agent sees. A scanned PDF without a text layer has none.
+          </li>
+        </List>
+        <H3>Search or Always read</H3>
+        <Table
+          head={["Mode", "What happens", "Use it for"]}
+          rows={[
+            [
+              "Search",
+              "The agent gets a search tool and calls it when it needs to. It gets the five passages closest in meaning to its query.",
+              "Large collections, where only a small part matters to each question",
+            ],
+            [
+              "Always read",
+              "The whole text is added to the agent's instructions on every run.",
+              "Short documents the agent must always keep in mind",
+            ],
+          ]}
+        />
+        <P>
+          Search finds meaning, not exact text: an order number or an error code
+          may not come back first. Collections read whole share a quarter of the
+          model&apos;s context; one that does not fit is searched instead for
+          that run, and the run says so.
+        </P>
+      </Section>
+
+      <Section id="review">
+        <P>
+          What makes the workshop useful is reviewing what agents actually did.
+        </P>
+        <List>
+          <li>
+            <B>Which runs are recorded</B> is set per source in{" "}
+            <A href="/settings">Settings</A>: Playground and schedule runs by
+            default, API and MCP calls only if you turn them on.
+          </li>
+          <li>
+            <B>Record external traffic</B>, on each agent, also stores the
+            messages of its API and MCP calls, so you can read and judge them.
+            Playground and schedule runs always keep their messages.
+          </li>
+          <li>
+            <B>Criteria</B> are yes/no questions a judge answers about every
+            run, written in the agent&apos;s <B>Evaluation</B> tab. With{" "}
+            <B>Evaluate new runs automatically</B> on, each new run with stored
+            messages is judged as soon as it ends.
+          </li>
+          <li>
+            <B>Note a fix</B> on a turn or a tool call records what went wrong
+            and what to change. <B>Improve with builder</B> reads those notes
+            and the failed verdicts and proposes a change.
+          </li>
+          <li>
+            <A href="/metrics">Metrics</A> compares agent versions, so you can
+            tell whether your last change helped.
+          </li>
+        </List>
+      </Section>
+
+      <Section id="faq">
+        <Question question="My agent did not remember something it was told.">
+          <List>
+            <li>
+              Changes to memory show from the next run, not in the run that made
+              them.
+            </li>
+            <li>
+              A per-subject memory needs a subject on the run, and a custom-key
+              memory the exact key. Without them the run page shows a warning.
+            </li>
+            <li>
+              With <B>Require approval</B> on, the change waits on the Memory
+              page until someone approves it.
+            </li>
+            <li>
+              The agent decides what to keep. If it keeps the wrong things, make
+              the <B>Purpose</B> more specific.
+            </li>
+          </List>
+        </Question>
+        <Question question="Search does not find something that is in the document.">
+          <P>
+            Search matches meaning, so exact strings like codes and ids can be
+            missed. Check the document&apos;s extracted text first; if it is
+            there, use <B>Always read</B> for short reference lists, or a tool
+            that looks the value up.
+          </P>
+        </Question>
+        <Question question="My agent stops before finishing.">
+          <P>
+            It reached <B>Max steps</B>: each model call is a step, and a task
+            with many tool calls needs more of them. A run is also stopped after
+            30 minutes by default, and then recorded as failed.
+          </P>
+        </Question>
+        <Question question="A tool that needs approval is always denied.">
+          <P>
+            Calls through the API, schedules and sub-agents have nobody to ask,
+            so gated tools are denied there. Use the Playground or an MCP client
+            that supports approvals, or remove the gate if the tool is safe to
+            run unattended.
+          </P>
+        </Question>
+        <Question question="My API calls do not show on Runs.">
+          <P>
+            API and MCP runs are not recorded by default. Turn them on under{" "}
+            <A href="/settings">Settings</A>, and turn on{" "}
+            <B>Record external traffic</B> on the agent to keep their messages.
+          </P>
+        </Question>
+        <Question question="Can I change an agent's ID?">
+          <P>
+            Yes, but the ID is the model name in the API and part of the MCP
+            address: every client calling the agent by it stops working until
+            you update it.
+          </P>
+        </Question>
+      </Section>
+
+      <P>
+        Every option in detail, with API examples: <C>docs/USAGE.md</C> in the
+        repository.
+      </P>
+    </div>
+  );
+}

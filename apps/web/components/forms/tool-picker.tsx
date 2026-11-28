@@ -1,6 +1,8 @@
 "use client";
 
 import { ShieldCheckIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { FieldHint } from "@/components/metric-hint";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,6 +13,21 @@ import {
   MCP_TOOL_FILTER_THRESHOLD,
   useMcpToolDiscovery,
 } from "@/lib/use-mcp-tool-discovery";
+
+function SectionLabel({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <Label>{label}</Label>
+      <FieldHint label={label}>{children}</FieldHint>
+    </div>
+  );
+}
 
 type CatalogItem = { id: string; name: string };
 export type McpToolSelection = {
@@ -241,7 +258,11 @@ export function ToolPicker({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <Label>Skills</Label>
+        <SectionLabel label="Skills">
+          Instructions the agent loads only when it needs them: every run sees
+          their names and descriptions, not their text. A skill with a script
+          also gives the agent a tool that runs it.
+        </SectionLabel>
         <CheckboxList
           idPrefix="skill"
           items={catalogs.skills}
@@ -252,7 +273,10 @@ export function ToolPicker({
       </div>
 
       <div className="flex flex-col gap-2">
-        <Label>HTTP tools</Label>
+        <SectionLabel label="HTTP tools">
+          Each one posts the agent&apos;s input to a URL of yours and hands the
+          response back to it. The agent picks one by its description.
+        </SectionLabel>
         <CheckboxList
           idPrefix="tool"
           items={catalogs.tools}
@@ -263,7 +287,11 @@ export function ToolPicker({
       </div>
 
       <div className="flex flex-col gap-2">
-        <Label>Sub-agents</Label>
+        <SectionLabel label="Sub-agents">
+          Other agents this one can hand a task to. They get only the task, not
+          the conversation, and their description tells this agent when to use
+          them. Tools that need approval are denied inside them.
+        </SectionLabel>
         <CheckboxList
           idPrefix="subagent"
           items={catalogs.subAgentCandidates}
@@ -274,7 +302,11 @@ export function ToolPicker({
       </div>
 
       <div className="flex flex-col gap-2">
-        <Label>MCP tools</Label>
+        <SectionLabel label="MCP tools">
+          Tools from the MCP servers you registered, picked one by one: a tool
+          added to a server later never reaches the agent by itself. The shield
+          on a selected tool makes it ask for approval.
+        </SectionLabel>
         {catalogs.mcpServers.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No active MCP servers.

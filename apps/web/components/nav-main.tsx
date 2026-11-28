@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BookOpen,
   Bot,
   Brain,
   CalendarClock,
@@ -59,6 +60,8 @@ const SETTINGS: NavItem = {
   label: "Settings",
   icon: Settings,
 };
+
+const GUIDE: NavItem = { href: "/guide", label: "Guide", icon: BookOpen };
 
 const LIBRARY_OPEN_KEY = "sidebar-library-open";
 
@@ -155,7 +158,7 @@ export function NavMain() {
         <NavItems items={REVIEW} pathname={pathname} />
       </SidebarGroup>
       <SidebarGroup className="mt-auto">
-        <NavItems items={[SETTINGS]} pathname={pathname} />
+        <NavItems items={[GUIDE, SETTINGS]} pathname={pathname} />
       </SidebarGroup>
     </nav>
   );

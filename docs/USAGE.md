@@ -1,6 +1,6 @@
 # Usage
 
-How to build agents in agentlathe, review what they did and call them from the outside. If you have not got it running yet, start with the [quickstart](../README.md#quickstart-with-docker).
+How to build agents in agentlathe, review what they did and call them from the outside. If you have not got it running yet, start with the [quickstart](../README.md#quickstart-with-docker). For which option to use when, the dashboard's **Guide** page is the shorter read; this file is the reference.
 
 ## Agents
 
