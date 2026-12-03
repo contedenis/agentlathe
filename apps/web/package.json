@@ -1,6 +1,6 @@
 {
   "name": "@agentlathe/web",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -31,6 +31,7 @@
     "@lezer/highlight": "^1.2.3",
     "@uiw/react-codemirror": "^4.25.11",
     "ai-tokenizer": "^1.0.6",
+    "better-auth": "1.7.29",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "diff": "9.0.0",
@@ -68,6 +69,7 @@
     "pg": "^8.22.0",
     "shadcn": "^4.23.1",
     "tailwindcss": "^4",
+    "testcontainers": "12.0.4",
     "typescript": "^5",
     "vitest": "^3.2.7"
   }

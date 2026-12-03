@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, ThumbsDownIcon, ThumbsUpIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -106,6 +106,38 @@ const EVALUATION_OPTIONS: { value: EvaluationFilter | ""; label: string }[] = [
   })),
 ];
 
+const FEEDBACK_OPTIONS: { value: RunsFilter["feedback"]; label: string }[] = [
+  { value: "", label: "All" },
+  { value: "down", label: "Thumbs down" },
+  { value: "up", label: "Thumbs up" },
+];
+
+function FeedbackMark({ run }: { run: RunRow }) {
+  if (run.feedbackRating === "up")
+    return (
+      <ThumbsUpIcon
+        className="size-3.5 text-muted-foreground"
+        aria-label="Rated up in the chat"
+      />
+    );
+  if (run.feedbackRating === "down")
+    return (
+      <ThumbsDownIcon
+        className={
+          run.feedbackReviewed
+            ? "size-3.5 text-muted-foreground"
+            : "size-3.5 text-destructive"
+        }
+        aria-label={
+          run.feedbackReviewed
+            ? "Rated down in the chat, reviewed"
+            : "Rated down in the chat, not reviewed yet"
+        }
+      />
+    );
+  return null;
+}
+
 export function RunsList({
   runs,
   total,
@@ -203,10 +235,23 @@ export function RunsList({
               nativeButton={false}
               title={
                 option.attention
-                  ? "Runs that failed, or that carry an open note"
+                  ? "Runs that failed, carry an open note, or were rated down in the chat and not reviewed yet"
                   : undefined
               }
               render={<Link href={hrefFor({ attention: option.attention })} />}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </FilterGroup>
+        <FilterGroup label="Feedback">
+          {FEEDBACK_OPTIONS.map((option) => (
+            <Button
+              key={option.value || "all"}
+              variant={filter.feedback === option.value ? "secondary" : "ghost"}
+              size="sm"
+              nativeButton={false}
+              render={<Link href={hrefFor({ feedback: option.value })} />}
             >
               {option.label}
             </Button>
@@ -307,11 +352,15 @@ export function RunsList({
                   {(run.durationMs / 1000).toFixed(1)}s
                 </TableCell>
                 <TableCell>
-                  {run.openDrafts > 0 ? (
-                    <Badge variant="default">{run.openDrafts} open</Badge>
-                  ) : (
-                    <span className="text-faint">—</span>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {run.openDrafts > 0 && (
+                      <Badge variant="default">{run.openDrafts} open</Badge>
+                    )}
+                    <FeedbackMark run={run} />
+                    {run.openDrafts === 0 && !run.feedbackRating && (
+                      <span className="text-faint">—</span>
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             ))

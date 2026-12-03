@@ -2,6 +2,7 @@
 
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
+import { useCurrentRole } from "@/components/current-role";
 import { JsonEditor } from "@/components/json-editor";
 import { ScriptEditor } from "@/components/script-editor";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,7 @@ export function SkillForm({
   onCancel: () => void;
 }) {
   const mode = initial ? "edit" : "create";
+  const canEditScript = useCurrentRole() === "admin";
   const start = initial ?? draft;
 
   const [name, setName] = useState(start?.name ?? "");
@@ -164,13 +166,24 @@ export function SkillForm({
         </div>
         <div className="flex flex-col gap-1.5">
           <Label>Script (optional)</Label>
-          <ScriptEditor
-            value={script}
-            onChange={setScript}
-            placeholder={
-              "// input is the tool's input\nreturn { total: input.a + input.b };"
-            }
-          />
+          {canEditScript ? (
+            <ScriptEditor
+              value={script}
+              onChange={setScript}
+              placeholder={
+                "// input is the tool's input\nreturn { total: input.a + input.b };"
+              }
+            />
+          ) : (
+            <>
+              <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/30 p-2 font-mono text-xs text-muted-foreground">
+                {script.trim() || "No script."}
+              </pre>
+              <p className="text-xs text-warning">
+                Only an admin can add or change a script.
+              </p>
+            </>
+          )}
           <p className="text-xs text-muted-foreground">
             JavaScript the agent can run as a tool of its own. It gets the
             tool's input as `input` and returns a JSON value, without `async` or
@@ -203,50 +216,52 @@ export function SkillForm({
                 Requires approval before running
               </Label>
             </div>
-            <div className="flex flex-col gap-1.5 rounded-lg border p-3">
-              <Label htmlFor="testInput">Test run</Label>
-              <Textarea
-                id="testInput"
-                value={testInput}
-                onChange={(e) => setTestInput(e.target.value)}
-                rows={3}
-                className="font-mono text-xs"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="self-start"
-                disabled={testing}
-                onClick={handleTest}
-              >
-                {testing ? "Running..." : "Run script"}
-              </Button>
-              {testRun && (
-                <div className="flex flex-col gap-1" aria-live="polite">
-                  <p
-                    className={
-                      testRun.ok
-                        ? "text-xs text-muted-foreground"
-                        : "text-xs text-destructive"
-                    }
-                  >
-                    {testRun.ok ? "Returned" : "Failed"} in {testRun.durationMs}{" "}
-                    ms
-                  </p>
-                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/30 p-2 font-mono text-xs">
-                    {testRun.ok
-                      ? JSON.stringify(testRun.result, null, 2)
-                      : testRun.error}
-                  </pre>
-                  {testRun.logs.length > 0 && (
-                    <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/30 p-2 font-mono text-xs text-muted-foreground">
-                      {testRun.logs.join("\n")}
+            {canEditScript && (
+              <div className="flex flex-col gap-1.5 rounded-lg border p-3">
+                <Label htmlFor="testInput">Test run</Label>
+                <Textarea
+                  id="testInput"
+                  value={testInput}
+                  onChange={(e) => setTestInput(e.target.value)}
+                  rows={3}
+                  className="font-mono text-xs"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="self-start"
+                  disabled={testing}
+                  onClick={handleTest}
+                >
+                  {testing ? "Running..." : "Run script"}
+                </Button>
+                {testRun && (
+                  <div className="flex flex-col gap-1" aria-live="polite">
+                    <p
+                      className={
+                        testRun.ok
+                          ? "text-xs text-muted-foreground"
+                          : "text-xs text-destructive"
+                      }
+                    >
+                      {testRun.ok ? "Returned" : "Failed"} in{" "}
+                      {testRun.durationMs} ms
+                    </p>
+                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/30 p-2 font-mono text-xs">
+                      {testRun.ok
+                        ? JSON.stringify(testRun.result, null, 2)
+                        : testRun.error}
                     </pre>
-                  )}
-                </div>
-              )}
-            </div>
+                    {testRun.logs.length > 0 && (
+                      <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/30 p-2 font-mono text-xs text-muted-foreground">
+                        {testRun.logs.join("\n")}
+                      </pre>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>

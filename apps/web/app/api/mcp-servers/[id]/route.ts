@@ -1,6 +1,7 @@
 import { db, mcpServers } from "@agentlathe/db";
 import { eq } from "drizzle-orm";
 import { dbErrorResponse, isUuid, parseBody } from "@/lib/api-helpers";
+import { requireRole } from "@/lib/auth";
 import {
   getMcpServer,
   mcpServerReturningColumns,
@@ -9,9 +10,11 @@ import {
 import { mcpServerUpdateSchema } from "../schema";
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const auth = await requireRole(req, "admin");
+  if ("error" in auth) return auth.error;
   const { id } = await params;
   if (!isUuid(id))
     return Response.json({ error: "Invalid id." }, { status: 400 });
@@ -26,6 +29,8 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const auth = await requireRole(req, "admin");
+  if ("error" in auth) return auth.error;
   const { id } = await params;
   if (!isUuid(id))
     return Response.json({ error: "Invalid id." }, { status: 400 });
@@ -48,9 +53,11 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const auth = await requireRole(req, "admin");
+  if ("error" in auth) return auth.error;
   const { id } = await params;
   if (!isUuid(id))
     return Response.json({ error: "Invalid id." }, { status: 400 });

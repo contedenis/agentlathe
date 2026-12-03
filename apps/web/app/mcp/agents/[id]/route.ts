@@ -8,6 +8,12 @@ import {
   type PendingApproval,
   type RunContext,
 } from "@agentlathe/runner";
+import {
+  type ApiCaller,
+  callerSubject,
+  canUseAgent,
+} from "@/lib/api-key-policy";
+import { authenticateApiKey } from "@/lib/api-keys";
 import { mcpApprovalBroker as broker } from "@/lib/approval-broker";
 import { readLabelHeader } from "@/lib/run-context";
 import { createRecorder } from "@/lib/run-recorder";
@@ -72,11 +78,13 @@ function streamAgentCall(
     progressToken,
     signal,
     run,
+    caller,
   }: {
     canElicit: boolean;
     progressToken?: unknown;
     signal: AbortSignal;
     run: RunContext;
+    caller: ApiCaller;
   },
 ) {
   const encoder = new TextEncoder();
@@ -136,6 +144,8 @@ function streamAgentCall(
         agent,
         source: "mcp",
         subjectId: run.subjectId,
+        userId: caller.userId,
+        apiKeyId: caller.apiKeyId,
       });
       let stats: AgentRunStats | undefined;
       try {
@@ -234,6 +244,16 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const caller = await authenticateApiKey(req.headers);
+  if (!caller)
+    return Response.json(
+      {
+        error:
+          "Invalid or missing API key. Create one under API keys in agentlathe and send it as 'Authorization: Bearer <key>'.",
+      },
+      { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
+    );
+
   const { id } = await params;
   let idOrName = id;
   try {
@@ -241,7 +261,7 @@ export async function POST(
   } catch {}
 
   const agent = await loadActiveAgent(idOrName);
-  if (!agent)
+  if (!agent || !canUseAgent(caller, agent.id))
     return Response.json(
       { error: "Agent not found or inactive." },
       { status: 404 },
@@ -308,7 +328,11 @@ export async function POST(
         message.params?._meta as Record<string, unknown> | undefined
       )?.progressToken,
       signal: req.signal,
-      run: { subjectId: subject.value, memoryKey: memoryKey.value },
+      run: {
+        subjectId: callerSubject(caller, subject.value),
+        memoryKey: memoryKey.value,
+      },
+      caller,
     });
   }
 

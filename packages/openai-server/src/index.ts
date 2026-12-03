@@ -384,7 +384,7 @@ export function openAIMessagesToModelMessages(
         result.push({ role: "system", content: extractText(message.content) });
         break;
       case "user":
-        result.push({ role: "user", content: extractText(message.content) });
+        result.push({ role: "user", content: userContent(message.content) });
         break;
       case "assistant": {
         if (message.tool_calls && message.tool_calls.length > 0) {
@@ -431,6 +431,51 @@ export function openAIMessagesToModelMessages(
 }
 
 type AssistantMessage = Extract<ModelMessage, { role: "assistant" }>;
+type UserContent = Extract<ModelMessage, { role: "user" }>["content"];
+
+function mediaTypeOfDataUrl(url: string): string | undefined {
+  return /^data:([^;,]+)/.exec(url)?.[1];
+}
+
+function userContent(content: unknown): UserContent {
+  if (!Array.isArray(content)) return extractText(content);
+  const hasMedia = content.some(
+    (part) =>
+      typeof part === "object" &&
+      part !== null &&
+      ((part as { type?: unknown }).type === "image_url" ||
+        (part as { type?: unknown }).type === "file"),
+  );
+  if (!hasMedia) return extractText(content);
+  const parts: Exclude<UserContent, string> = [];
+  for (const part of content) {
+    if (typeof part !== "object" || part === null) continue;
+    const item = part as {
+      type?: unknown;
+      text?: unknown;
+      image_url?: { url?: unknown };
+      file?: { file_data?: unknown; filename?: unknown };
+    };
+    if (item.type === "text" && typeof item.text === "string")
+      parts.push({ type: "text", text: item.text });
+    else if (
+      item.type === "image_url" &&
+      typeof item.image_url?.url === "string"
+    )
+      parts.push({ type: "image", image: item.image_url.url });
+    else if (item.type === "file" && typeof item.file?.file_data === "string")
+      parts.push({
+        type: "file",
+        data: item.file.file_data,
+        mediaType:
+          mediaTypeOfDataUrl(item.file.file_data) ?? "application/octet-stream",
+        ...(typeof item.file.filename === "string" && {
+          filename: item.file.filename,
+        }),
+      });
+  }
+  return parts;
+}
 
 function safeJsonParse(value: string): unknown {
   try {

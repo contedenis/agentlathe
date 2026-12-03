@@ -3,6 +3,7 @@ import { discoverMcpTools } from "@agentlathe/runner";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { isUuid, mcpConnectionErrorResponse } from "@/lib/api-helpers";
+import { requireRole } from "@/lib/auth";
 
 // Lets "test with saved credentials" test the URL in the form, not the stored one.
 const bodySchema = z.object({ serverUrl: z.url().optional() });
@@ -28,6 +29,10 @@ export async function POST(
     if (!parsed.success)
       return Response.json({ error: "Invalid serverUrl." }, { status: 400 });
     serverUrlOverride = parsed.data.serverUrl;
+  }
+  if (serverUrlOverride) {
+    const auth = await requireRole(req, "admin");
+    if ("error" in auth) return auth.error;
   }
 
   const [server] = await db

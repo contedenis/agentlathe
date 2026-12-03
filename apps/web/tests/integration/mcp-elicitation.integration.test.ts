@@ -17,6 +17,13 @@ import {
 } from "vitest";
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
+const testCaller = vi.hoisted(() => ({
+  current: null as import("../../lib/api-key-policy").ApiCaller | null,
+}));
+vi.mock("@/lib/api-keys", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/api-keys")>()),
+  authenticateApiKey: async () => testCaller.current,
+}));
 
 const migrationsFolder = fileURLToPath(
   new URL("../../../../packages/db/drizzle", import.meta.url),
@@ -210,6 +217,22 @@ describe("MCP elicitation wiring (requires Docker)", () => {
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const { migrate } = await import("drizzle-orm/node-postgres/migrator");
     await migrate(drizzle(dbModule.getPool()), { migrationsFolder });
+    const [testKey] = await dbModule.db
+      .insert(dbModule.apiKeys)
+      .values({
+        name: "test",
+        kind: "service",
+        tokenHash: "test-key-hash",
+        tokenPrefix: "alk_test",
+      })
+      .returning();
+    testCaller.current = {
+      apiKeyId: testKey.id,
+      kind: "service",
+      userId: null,
+      allAgents: true,
+      agentIds: [],
+    };
 
     route = await import("../../app/mcp/agents/[id]/route");
 

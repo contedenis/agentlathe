@@ -26,6 +26,7 @@ export {
   embeddingModelId,
   fallbackContextLimit,
   getContextLimit,
+  getInputModalities,
   PROVIDER_BASE_URL,
   runTimeout,
   toolResultLimit,
@@ -46,6 +47,10 @@ export {
 } from "./recording";
 export { buildAgentRuntime } from "./runtime";
 export { runScript, SCRIPT_TIMEOUT_MS, ScriptError } from "./sandbox";
-export { streamAgentForUI } from "./stream-ui";
+export {
+  streamAgentForUI,
+  type ToolActivity,
+  type ToolActivityState,
+} from "./stream-ui";
 export { discoverMcpTools } from "./tools";
 export type { AgentVersionSnapshot } from "./versions";

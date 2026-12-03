@@ -14,6 +14,7 @@ describe("parseRunsFilter", () => {
       evaluation: "",
       agent: "",
       attention: false,
+      feedback: "",
     });
     expect(hasRunsFilter(filter)).toBe(false);
   });
@@ -25,12 +26,14 @@ describe("parseRunsFilter", () => {
         evaluation: "maybe",
         agent: "not-a-uuid",
         attention: "yes",
+        feedback: "meh",
       }),
     ).toMatchObject({
       source: "",
       evaluation: "",
       agent: "",
       attention: false,
+      feedback: "",
     });
   });
 
@@ -42,11 +45,12 @@ describe("parseRunsFilter", () => {
       evaluation: "needs_review",
       agent: AGENT,
       attention: "1",
+      feedback: "down",
     });
 
     const query = runsFilterQuery(filter);
     expect(query).toBe(
-      `?q=support&source=v1&subject=user-7&evaluation=needs_review&agent=${AGENT}&attention=1`,
+      `?q=support&source=v1&subject=user-7&evaluation=needs_review&agent=${AGENT}&attention=1&feedback=down`,
     );
     expect(
       parseRunsFilter(Object.fromEntries(new URLSearchParams(query))),

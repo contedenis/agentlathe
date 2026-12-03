@@ -251,6 +251,7 @@ describe("queries (requires Docker)", () => {
       evaluation: "" as const,
       agent: "",
       attention: false,
+      feedback: "" as const,
     };
 
     async function seedQueue(tag: string) {

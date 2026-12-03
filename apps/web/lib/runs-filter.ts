@@ -1,4 +1,8 @@
 import {
+  RUN_FEEDBACK_RATINGS,
+  type RunFeedbackRating,
+} from "@agentlathe/db/constants";
+import {
   type EvaluationFilter,
   parseEvaluationFilter,
 } from "./run-evaluation-filter";
@@ -11,6 +15,7 @@ export type RunsFilter = {
   evaluation: EvaluationFilter | "";
   agent: string;
   attention: boolean;
+  feedback: RunFeedbackRating | "";
 };
 
 const UUID_RE =
@@ -29,6 +34,8 @@ export function parseRunsFilter(
     evaluation: parseEvaluationFilter(params.evaluation),
     agent: UUID_RE.test(agent) ? agent : "",
     attention: params.attention === "1",
+    feedback:
+      RUN_FEEDBACK_RATINGS.find((value) => value === params.feedback) ?? "",
   };
 }
 
@@ -40,6 +47,7 @@ export function runsFilterQuery(filter: RunsFilter, page = 1): string {
   if (filter.evaluation) params.set("evaluation", filter.evaluation);
   if (filter.agent) params.set("agent", filter.agent);
   if (filter.attention) params.set("attention", "1");
+  if (filter.feedback) params.set("feedback", filter.feedback);
   if (page > 1) params.set("page", String(page));
   const query = params.toString();
   return query ? `?${query}` : "";

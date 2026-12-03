@@ -18,6 +18,8 @@ const SECTION_LABELS: Record<string, string> = {
   runs: "Runs",
   guide: "Guide",
   settings: "Settings",
+  users: "Users",
+  "api-keys": "API keys",
 };
 
 const LEAF_LABELS: Record<string, string> = {

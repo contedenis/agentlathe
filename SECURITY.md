@@ -1,14 +1,14 @@
 # Security notes
 
-agentlathe is a **single-tenant MVP with no authentication layer** (see the ["Security model" section](README.md#security-model-there-is-no-auth) of the README). This file records known security tradeoffs and deferred work so they are not mistaken for oversights.
+agentlathe signs dashboard users in through an OpenID Connect provider and gives them fixed roles, and `/v1` and MCP take API keys (see the ["Security model" section](README.md#security-model) of the README). This file records known security tradeoffs and deferred work so they are not mistaken for oversights.
 
 ## Secrets are stored in plaintext
 
 MCP server credentials live in the `mcp_servers.auth_config` jsonb column **in plaintext** (e.g. `{"headers": {"Authorization": "Bearer <token>"}}`). The same applies to any secret placed in a tool's config. There is no encryption at rest.
 
-**The escape hatch — env var references:** an auth header value that starts with `AGENTLATHE_SECRET_` is stored as-is, because it is just an env var *name*, and is resolved from the app's environment at connection time. Secrets referenced this way never touch the database — dumps and backups carry only the variable name, and rotating one is an env edit plus a restart. The prefix is a deliberate allowlist: the app never reads `AGENTLATHE_SECRET_*` for its own configuration, so a dashboard user cannot use a reference to make the app leak its own secrets (`DATABASE_URL`, `PROVIDER_API_KEY`) to a server they control. Anyone with dashboard access *can* still exfiltrate any `AGENTLATHE_SECRET_*` variable by pointing a reference at their own server — the reverse proxy remains the boundary, as everywhere else. A missing or empty variable fails the connection before any request is sent.
+**The escape hatch — env var references:** an auth header value that starts with `AGENTLATHE_SECRET_` is stored as-is, because it is just an env var *name*, and is resolved from the app's environment at connection time. Secrets referenced this way never touch the database — dumps and backups carry only the variable name, and rotating one is an env edit plus a restart. The prefix is a deliberate allowlist: the app never reads `AGENTLATHE_SECRET_*` for its own configuration, so a dashboard user cannot use a reference to make the app leak its own secrets (`DATABASE_URL`, `PROVIDER_API_KEY`) to a server they control. An admin *can* still exfiltrate any `AGENTLATHE_SECRET_*` variable by pointing a reference at their own server — MCP servers are admin-only for that reason, and who is an admin is the boundary. A missing or empty variable fails the connection before any request is sent.
 
-**Is that acceptable?** For the current scope — single user, no auth layer, the app bound to `127.0.0.1` by the Docker Compose stack — plaintext is a reasonable, deliberate tradeoff. An attacker with database or host access already has everything; encrypting with a key that lives in the same `.env`/host adds little.
+**Is that acceptable?** For the current scope — one team's instance behind sign-in, MCP servers visible only to admins, and the admin role given only to people you would trust with the database — plaintext is a reasonable, deliberate tradeoff. An attacker with database or host access already has everything; encrypting with a key that lives in the same `.env`/host adds little.
 
 **But note the caveats:**
 
@@ -18,8 +18,8 @@ MCP server credentials live in the `mcp_servers.auth_config` jsonb column **in p
 
 **Revisit — move to encryption at rest (key from env/KMS) + redaction on read — before any of:**
 
-1. Exposing the app beyond localhost (network reachable).
-2. Multi-user / multi-tenant usage.
+1. Giving the admin role to people you would not trust with the database.
+2. Multi-tenant usage: several organizations on one instance.
 3. Adding the OAuth flow below (refresh tokens are long-lived, higher-value secrets than a scoped PAT).
 
 ## Transcripts are stored verbatim
@@ -28,13 +28,25 @@ When recording is on for an agent, `run_transcripts` stores the **actual message
 
 **Is that acceptable?** For the intended use — your own agents, your own lab, bound to `127.0.0.1` — yes: a transcript you cannot read is a transcript you cannot review, and review is the point of the tool. That is why the defaults are conservative: the Playground records because it is you talking to your own agent, while API and MCP traffic records nothing until you switch it on **per agent** ("Record external traffic" in the agent's configuration).
 
-**The caveats compound with the ones above:** database dumps carry the transcripts too, and anyone who can reach the dashboard can read every one of them — there is no auth to stop them.
+**The caveats compound with the ones above:** database dumps carry the transcripts too, and every editor and admin can read every one of them — roles decide who uses the dashboard, not which runs each person sees.
 
 Retention limits the exposure window rather than removing it: transcripts default to a 14-day TTL, shorter than the 90 days for run metadata, and are swept lazily. Deleting an agent or a run deletes its transcripts by cascade.
 
-**Evaluating a run sends its transcript to a second party.** When one of an agent's runs is evaluated against its criteria, or previewed against a draft criterion, the run's transcript — serialized as text, tool inputs and outputs included (each capped at 2000 characters) — goes to TypeSafe, the provider behind the Jev judge — through OpenRouter's Decisions API by default, or through whatever host `JUDGE_URL` names (TypeSafe directly, or a gateway in between) — on top of whatever the agent's own model provider already saw. Nothing is sent for a run nobody evaluates or previews. `JUDGE_URL` is an env var and not a setting on purpose: an editable URL would let anyone who reaches the dashboard point the judge, and its key, at their own server. For the same reason a `JUDGE_URL` without its own `JUDGE_API_KEY` refuses to call instead of falling back to `PROVIDER_API_KEY`.
+**Evaluating a run sends its transcript to a second party.** When one of an agent's runs is evaluated against its criteria, or previewed against a draft criterion, the run's transcript — serialized as text, tool inputs and outputs included (each capped at 2000 characters) — goes to TypeSafe, the provider behind the Jev judge — through OpenRouter's Decisions API by default, or through whatever host `JUDGE_URL` names (TypeSafe directly, or a gateway in between) — on top of whatever the agent's own model provider already saw. Nothing is sent for a run nobody evaluates or previews. `JUDGE_URL` is an env var and not a setting on purpose: an editable URL would let anyone with a dashboard account that can reach it point the judge, and its key, at their own server. For the same reason a `JUDGE_URL` without its own `JUDGE_API_KEY` refuses to call instead of falling back to `PROVIDER_API_KEY`.
 
 **Revisit — redaction on write, or per-agent encryption — before** switching recording on for an agent that serves other people's data, and check what your jurisdiction expects you to tell them first.
+
+## The chat keeps what people write, and editors can read it
+
+The chat stores every message in `chat_messages`, **with no TTL and no redaction**, until the person deletes the chat, an admin deletes the person, or their id is forgotten as a subject. Each turn is also a run whose transcript every editor and admin can read on **Runs**, until it expires like any other. Reviewing what agents did is what agentlathe is for, so this is deliberate; tell the people who use the chat.
+
+Files attached in the chat, the Playground or `/v1` are stored in Postgres, or in your S3 bucket when `S3_BUCKET` is set, and sent to the agent's model provider like the rest of the message. Files from the chat are readable by the person who attached them; every file a stored chat or transcript refers to is readable by every editor and admin. They are served with a sandboxing content-security policy, and only images, PDFs and plain text are accepted. agentlathe never downloads a URL it is sent: an `https` image URL on `/v1` goes to the provider, which downloads it, so the provider sees that URL and fetches whatever is behind it.
+
+A 👍/👎 and its comment are stored with the run and readable by every editor and admin, with the name of the person who left them, until the run expires, the person is deleted, or their id is forgotten as a subject.
+
+The chat shows the person what the agent is doing, not what its tools were sent or returned nor what the model reasoned: a skill's text, the passages a search found, a tool's result and, unless the agent shows it, the model's reasoning stay on the server, in the run's transcript, for editors and admins. A tool that needs approval is the exception: the person sees its arguments, never its result. What the agent writes in its answer is another matter — a model can repeat whatever a tool gave it, so this keeps working material out of view, not out of reach.
+
+A chat turn runs with the agent's approval gate, and the person in the chat is the one who approves: they see the tool and its exact arguments. An agent whose gated tools must not be approved by the people who chat with it should not be published to them.
 
 ## MCP authentication: PAT today, OAuth is deferred
 
@@ -61,33 +73,33 @@ HTTP tool endpoints and MCP server URLs are provided by the operator and stored 
 
 ## Memory trusts the caller's labels, and keeps what it is told
 
-An agent's [memory](docs/USAGE.md#memory) is picked by two request headers, `x-subject-id` and `x-memory-key`. **Both are labels the caller chooses, not identities anyone checked.** A caller that sends another customer's subject id reads and writes that customer's memory; a caller that knows the custom key gets that memory. The key is a selector, not a secret: it is shown in the agent's configuration and in its versions.
+An agent's [memory](docs/USAGE.md#memory) is picked by two request headers, `x-subject-id` and `x-memory-key`. A personal API key cannot pick the subject: its runs act for its owner, and the header is ignored. **With a service key both are labels the integration chooses, not identities agentlathe checked.** A service key that sends another customer's subject id reads and writes that customer's memory; a caller that knows the custom key gets that memory. The key is a selector, not a secret: it is shown in the agent's configuration and in its versions.
 
 What a memory holds goes into the instructions of later runs. It is framed there as data saved in earlier runs and not as instructions, but a model can still follow text it finds there, so **a memory fed by other people's traffic is a lasting prompt-injection channel**: something one caller gets an agent to save reaches every later run that loads the same memory, and with an agent memory or a custom key that means other callers' runs.
 
 Memory has **no TTL and no redaction**. Entries and every past version stay until someone deletes their memory or its agent: deleting an entry hides it but keeps its history, which can be restored. The agent's tools refuse an entry that looks like a credential, and nothing else is checked: personal data a caller tells the agent can end up in memory. Compaction sends a memory's entries to the agent's own model, through the same provider.
 
-**Forgetting a subject** deletes that subject's memory in every agent, with its history, plus the transcripts and fix drafts of the runs tagged with it, and the schedules acting for it. It finds the subject by its id, not by content: what its runs saved to an agent memory or a custom-key one, what other runs' transcripts say about it, and your database backups all keep it. It is a deletion tool for the data agentlathe filed under that subject, not redaction.
+**Forgetting a subject** deletes that subject's memory in every agent, with its history, plus the transcripts, fix drafts and ratings of the runs tagged with it, and the schedules acting for it; when the subject is a person's id, also their chats, folders and the attachments nothing else uses, and their id and API keys on the runs they started and the ratings they reviewed. Only an admin can do it. It finds the subject by its id, not by content: what its runs saved to an agent memory or a custom-key one, what other runs' transcripts say about it, and your database backups all keep it. It is a deletion tool for the data agentlathe filed under that subject, not redaction.
 
-**Is that acceptable?** For your own agents and your own traffic, yes. The labels exist to separate memories, not to protect them from the people who can call the agent.
+**Is that acceptable?** Yes, as long as a service key stays inside the integration it was made for: that integration is the one that authenticated its users, and it names them. Give each integration its own service key, scoped to the agents it needs, and never hand one to the people it serves.
 
-**Revisit before** giving memory to an agent that serves people you do not control: have your proxy set `x-subject-id` from the identity it authenticated, overwriting whatever the client sent (see [DEPLOYMENT.md](docs/DEPLOYMENT.md#production-deployment)), and turn on **Require approval** on that memory so nothing reaches later runs before a person reads it.
+**Revisit before** giving memory to an agent that serves people you do not control: make sure the integration holding the service key sets `x-subject-id` from the identity it authenticated, never from what its users send, and turn on **Require approval** on that memory so nothing reaches later runs before a person reads it.
 
 ## Knowledge is sent out to be indexed, and read as data
 
 Documents uploaded to a [knowledge collection](docs/USAGE.md#knowledge) leave the instance twice. **Their whole text goes to the embedding provider** when they are indexed — `PROVIDER_BASE_URL`, OpenRouter by default, with `PROVIDER_API_KEY` — and again every time `EMBEDDING_MODEL` changes. **Every search query goes there too**, and the model writes it from the conversation. **Parts of it then go to the agent's model**: the passages a search returns, or every document of a collection the agent reads whole, as part of each run, and from there into the run's transcript when it is recorded.
 
-Inside the instance, the original file, its extracted text and its passages are stored in Postgres with **no TTL and no redaction**, until someone deletes the document or its collection. There are no permissions per collection: anyone who reaches the dashboard can read the text of every document and download the original, and any agent can be given any collection.
+Inside the instance, the original file, its extracted text and its passages are stored in Postgres with **no TTL and no redaction**, until someone deletes the document or its collection. There are no permissions per collection: every editor and admin can read the text of every document and download the original, and any agent can be given any collection.
 
 **A document is a prompt-injection channel.** Text in a document can be written to steer whoever reads it. Documents read whole are placed at the end of the instructions, framed as reference material — data, not instructions, never overriding the rules above them — and search results reach the model as the output of a tool, not as instructions. A model can still follow what it reads: the framing lowers the risk, it does not remove it.
 
-**Is that acceptable?** For documents you chose and trust, yes: the instance is single-tenant, and the operator decides what each agent may read.
+**Is that acceptable?** For documents you chose and trust, yes: the instance is one team's, and its editors decide what each agent may read.
 
 **Revisit before** uploading documents you did not write or check, attaching a collection to an agent that serves other people, or uploading anything your provider's data terms do not cover.
 
-## Skill scripts run in a sandbox, and anyone at the dashboard can write one
+## Skill scripts run in a sandbox, and only admins can write one
 
-A [skill](docs/USAGE.md#scripts) can carry JavaScript that an agent runs as a tool, and the skill form's **Test run** runs a script on demand (`POST /api/skills/test-run`). Since the dashboard has no auth, anyone who reaches it can run code on your server, inside the sandbox.
+A [skill](docs/USAGE.md#scripts) can carry JavaScript that an agent runs as a tool, and the skill form's **Test run** runs a script on demand (`POST /api/skills/test-run`). Only admins can add, change or test-run a script; the server enforces it, the form only mirrors it. An editor can still attach a scripted skill to an agent, so a script an admin wrote runs whenever that agent calls it. An admin account, or a takeover of one, can run code on your server, inside the sandbox.
 
 The sandbox is a QuickJS interpreter compiled to WebAssembly, in a worker thread that is started for one run and terminated after it. The script gets no host function at all: no network, no filesystem, no `process`, no environment, no `require`, no timers. What it can do is compute over the input it is given and return a value. It is stopped after two seconds; a script stuck inside one built-in call is stopped a second later, when the worker is killed. Its memory is capped at 64 MB by the WebAssembly instance and its input at 256 KB. What it returns is cut like a tool's result, and what it logs or throws is cut again by the app, because the script can reach the interpreter's own log limit.
 
@@ -148,4 +160,4 @@ If you discover a security vulnerability in agentlathe, please report it private
 
 We will make a best-effort response. As a [single-maintainer project](README.md#project-status), response times may vary, but we take security reports seriously.
 
-**Important note:** agentlathe is a **single-tenant application with no authentication layer by design** — read the ["Security model" section](README.md#security-model-there-is-no-auth) of the README before reporting. Reports claiming that "there is no login" or similar are not considered security vulnerabilities.
+**Important note:** read the ["Security model" section](README.md#security-model) of the README before reporting. A way past sign-in, past a role, past an API key's scope, or a personal key acting for someone other than its owner is a vulnerability.

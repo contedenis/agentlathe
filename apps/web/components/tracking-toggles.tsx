@@ -14,6 +14,7 @@ export type AppSettings = {
   trackV1Runs: boolean;
   trackMcpRuns: boolean;
   trackScheduleRuns: boolean;
+  trackChatRuns: boolean;
   agentRunTtlDays: number;
   transcriptTtlDays: number;
   judgeModel: string;
@@ -23,8 +24,13 @@ export type AppSettings = {
 export const SOURCES = [
   {
     key: "trackDashboardRuns",
-    label: "Dashboard",
-    hint: "Chats from the dashboard.",
+    label: "Playground",
+    hint: "Tries from an agent's Playground.",
+  },
+  {
+    key: "trackChatRuns",
+    label: "Chat",
+    hint: "Conversations in agentlathe's chat.",
   },
   { key: "trackV1Runs", label: "API /v1", hint: "OpenAI-compatible clients." },
   { key: "trackMcpRuns", label: "MCP", hint: "Agents exposed as MCP." },

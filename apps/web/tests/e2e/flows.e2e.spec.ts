@@ -60,7 +60,8 @@ test.describe("agentlathe e2e flows", () => {
     await page.goto(`/agents/${agentId}`);
 
     const input = page.getByRole("textbox", {
-      name: "Write a message (Enter sends, Shift+Enter adds a line break)",
+      name: "Message",
+      exact: true,
     });
     await input.fill("What is the number right now? Use your tool.");
     await input.press("Enter");
@@ -117,7 +118,8 @@ test.describe("agentlathe e2e flows", () => {
     await page.goto(`/agents/${agentId}`);
 
     const input = page.getByRole("textbox", {
-      name: "Write a message (Enter sends, Shift+Enter adds a line break)",
+      name: "Message",
+      exact: true,
     });
     await input.fill(
       "Clean the workspace now. Call the dangerous_cleanup tool.",
@@ -143,7 +145,8 @@ test.describe("agentlathe e2e flows", () => {
     await page.goto(`/agents/${agentId}`);
 
     const input = page.getByRole("textbox", {
-      name: "Write a message (Enter sends, Shift+Enter adds a line break)",
+      name: "Message",
+      exact: true,
     });
     await input.fill(
       "Clean the workspace now. Call the dangerous_cleanup tool.",
@@ -319,7 +322,8 @@ test.describe("agentlathe e2e flows", () => {
 
     await page.getByRole("tab", { name: "Playground" }).click();
     const input = page.getByRole("textbox", {
-      name: "Write a message (Enter sends, Shift+Enter adds a line break)",
+      name: "Message",
+      exact: true,
     });
     await input.fill("Hola, ¿cómo estás hoy? Respondé en una frase corta.");
     await input.press("Enter");

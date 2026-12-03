@@ -2,6 +2,7 @@ import { db, skills } from "@agentlathe/db";
 import { eq } from "drizzle-orm";
 import { dbErrorResponse, isUuid, parseBody } from "@/lib/api-helpers";
 import { skillUpdateSchema } from "../schema";
+import { scriptChangeDenied } from "../script-guard";
 
 export async function GET(
   _req: Request,
@@ -31,6 +32,17 @@ export async function PATCH(
 
   const parsed = await parseBody(req, skillUpdateSchema);
   if ("error" in parsed) return parsed.error;
+  if (parsed.data.script !== undefined) {
+    const [current] = await db
+      .select({ script: skills.script })
+      .from(skills)
+      .where(eq(skills.id, id))
+      .limit(1);
+    if (current && current.script !== parsed.data.script) {
+      const denied = await scriptChangeDenied(req);
+      if (denied) return denied;
+    }
+  }
 
   try {
     const [row] = await db

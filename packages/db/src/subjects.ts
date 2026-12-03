@@ -1,10 +1,18 @@
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { deleteBlobsIfUnused } from "./attachments";
 import { db } from "./client";
+import { deleteObjects } from "./object-storage";
 import {
   agentRuns,
+  apiKeys,
+  chatAttachments,
+  chatFolders,
+  chats,
   fixDrafts,
   memoryPartitions,
   memoryStores,
+  runAttachments,
+  runFeedback,
   runTranscripts,
   schedules,
 } from "./schema";
@@ -13,6 +21,7 @@ export type SubjectFootprint = {
   memories: number;
   runs: number;
   transcripts: number;
+  chats: number;
   schedules: Array<{ id: string; name: string }>;
 };
 
@@ -29,6 +38,10 @@ function subjectPartitions(subjectId: string) {
   );
 }
 
+function subjectChats(subjectId: string) {
+  return sql`${chats.userId}::text = ${subjectId}`;
+}
+
 function subjectRuns(subjectId: string) {
   return db
     .select({ id: agentRuns.id })
@@ -39,29 +52,32 @@ function subjectRuns(subjectId: string) {
 export async function getSubjectFootprint(
   subjectId: string,
 ): Promise<SubjectFootprint> {
-  const [[memories], [runs], [transcripts], scheduleRows] = await Promise.all([
-    db
-      .select({ value: count() })
-      .from(memoryPartitions)
-      .where(subjectPartitions(subjectId)),
-    db
-      .select({ value: count() })
-      .from(agentRuns)
-      .where(eq(agentRuns.subjectId, subjectId)),
-    db
-      .select({ value: count() })
-      .from(runTranscripts)
-      .where(inArray(runTranscripts.runId, subjectRuns(subjectId))),
-    db
-      .select({ id: schedules.id, name: schedules.name })
-      .from(schedules)
-      .where(eq(schedules.subjectId, subjectId))
-      .orderBy(schedules.name),
-  ]);
+  const [[memories], [runs], [transcripts], [chatCount], scheduleRows] =
+    await Promise.all([
+      db
+        .select({ value: count() })
+        .from(memoryPartitions)
+        .where(subjectPartitions(subjectId)),
+      db
+        .select({ value: count() })
+        .from(agentRuns)
+        .where(eq(agentRuns.subjectId, subjectId)),
+      db
+        .select({ value: count() })
+        .from(runTranscripts)
+        .where(inArray(runTranscripts.runId, subjectRuns(subjectId))),
+      db.select({ value: count() }).from(chats).where(subjectChats(subjectId)),
+      db
+        .select({ id: schedules.id, name: schedules.name })
+        .from(schedules)
+        .where(eq(schedules.subjectId, subjectId))
+        .orderBy(schedules.name),
+    ]);
   return {
     memories: memories.value,
     runs: runs.value,
     transcripts: transcripts.value,
+    chats: chatCount.value,
     schedules: scheduleRows,
   };
 }
@@ -69,7 +85,25 @@ export async function getSubjectFootprint(
 export async function forgetSubject(
   subjectId: string,
 ): Promise<Omit<SubjectFootprint, "schedules"> & { schedules: number }> {
-  return db.transaction(async (tx) => {
+  const { footprint, storageKeys } = await db.transaction(async (tx) => {
+    const [runBlobs, chatBlobs] = [
+      await tx
+        .select({ sha256: runAttachments.sha256 })
+        .from(runAttachments)
+        .where(inArray(runAttachments.runId, subjectRuns(subjectId))),
+      await tx
+        .select({ sha256: chatAttachments.sha256 })
+        .from(chatAttachments)
+        .where(
+          inArray(
+            chatAttachments.chatId,
+            db
+              .select({ id: chats.id })
+              .from(chats)
+              .where(subjectChats(subjectId)),
+          ),
+        ),
+    ];
     const memories = await tx
       .delete(memoryPartitions)
       .where(subjectPartitions(subjectId))
@@ -81,6 +115,16 @@ export async function forgetSubject(
     await tx
       .delete(fixDrafts)
       .where(inArray(fixDrafts.runId, subjectRuns(subjectId)));
+    await tx
+      .delete(runFeedback)
+      .where(inArray(runFeedback.runId, subjectRuns(subjectId)));
+    const removedChats = await tx
+      .delete(chats)
+      .where(subjectChats(subjectId))
+      .returning({ id: chats.id });
+    await tx
+      .delete(chatFolders)
+      .where(sql`${chatFolders.userId}::text = ${subjectId}`);
     const removedSchedules = await tx
       .delete(schedules)
       .where(eq(schedules.subjectId, subjectId))
@@ -90,11 +134,41 @@ export async function forgetSubject(
       .set({ subjectId: null, memorySeen: null })
       .where(eq(agentRuns.subjectId, subjectId))
       .returning({ id: agentRuns.id });
+    await tx
+      .update(agentRuns)
+      .set({ userId: null })
+      .where(sql`${agentRuns.userId}::text = ${subjectId}`);
+    await tx
+      .update(agentRuns)
+      .set({ apiKeyId: null })
+      .where(
+        inArray(
+          agentRuns.apiKeyId,
+          db
+            .select({ id: apiKeys.id })
+            .from(apiKeys)
+            .where(sql`${apiKeys.ownerUserId}::text = ${subjectId}`),
+        ),
+      );
+    await tx
+      .update(runFeedback)
+      .set({ reviewedByUserId: null })
+      .where(sql`${runFeedback.reviewedByUserId}::text = ${subjectId}`);
+    const storageKeys = await deleteBlobsIfUnused(
+      [...runBlobs, ...chatBlobs].map((row) => row.sha256),
+      tx,
+    );
     return {
-      memories: memories.length,
-      runs: runs.length,
-      transcripts: transcripts.length,
-      schedules: removedSchedules.length,
+      storageKeys,
+      footprint: {
+        memories: memories.length,
+        runs: runs.length,
+        transcripts: transcripts.length,
+        chats: removedChats.length,
+        schedules: removedSchedules.length,
+      },
     };
   });
+  await deleteObjects(storageKeys);
+  return footprint;
 }

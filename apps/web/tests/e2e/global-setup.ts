@@ -1,15 +1,29 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { chromium } from "@playwright/test";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
+import { DEX_ADMIN, signInWithDex, startDex } from "./dex.mjs";
 import { APP_PORT } from "./port.mjs";
 
 const here = (path: string) => join(__dirname, path);
 const STATE_FILE = here("./.state.json");
+export const ADMIN_STORAGE = here("./.auth/admin.json");
+
+async function signInAdmin(): Promise<void> {
+  mkdirSync(here("./.auth"), { recursive: true });
+  const browser = await chromium.launch();
+  const page = await browser.newPage({
+    baseURL: `http://localhost:${APP_PORT}`,
+  });
+  await signInWithDex(page, DEX_ADMIN);
+  await page.context().storageState({ path: ADMIN_STORAGE });
+  await browser.close();
+}
 
 function requireOpenRouterKey(): string {
   if (process.env.PROVIDER_API_KEY) return process.env.PROVIDER_API_KEY;
@@ -58,15 +72,17 @@ export default async function globalSetup() {
       console.log(
         `reusing the stack already running on :${APP_PORT} (started with e2e:stack)`,
       );
+      await signInAdmin();
       return;
     }
   } catch {}
 
   const apiKey = requireOpenRouterKey();
 
-  const container = await new PostgreSqlContainer(
-    "pgvector/pgvector:0.8.6-pg16-trixie",
-  ).start();
+  const [container, dex] = await Promise.all([
+    new PostgreSqlContainer("pgvector/pgvector:0.8.6-pg16-trixie").start(),
+    startDex(APP_PORT),
+  ]);
   const databaseUrl = container.getConnectionUri();
 
   const pool = new Pool({ connectionString: databaseUrl });
@@ -108,6 +124,7 @@ export default async function globalSetup() {
       PROVIDER_API_KEY: apiKey,
       APP_URL: `http://localhost:${APP_PORT}`,
       SCHEDULER_ENABLED: "false",
+      ...dex.env,
     },
     stdio: "ignore",
     shell: true,
@@ -118,6 +135,7 @@ export default async function globalSetup() {
     STATE_FILE,
     JSON.stringify({
       containerId: container.getId(),
+      dexContainerId: dex.container.getId(),
       appPid: app.pid,
       toolServerPid: toolServer.pid,
       databaseUrl,
@@ -125,4 +143,5 @@ export default async function globalSetup() {
   );
 
   await waitFor(`http://127.0.0.1:${APP_PORT}/`, 150_000);
+  await signInAdmin();
 }

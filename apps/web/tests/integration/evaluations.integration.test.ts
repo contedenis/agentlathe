@@ -17,6 +17,17 @@ import {
 } from "vitest";
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
+vi.mock("@/lib/auth", () => ({
+  requireRole: async () => ({
+    user: {
+      id: "00000000-0000-4000-8000-000000000001",
+      email: "admin@agentlathe.test",
+      name: "admin",
+      role: "admin",
+      disabled: false,
+    },
+  }),
+}));
 
 const migrationsFolder = fileURLToPath(
   new URL("../../../../packages/db/drizzle", import.meta.url),
@@ -935,7 +946,9 @@ describe("evaluators: criteria, the judge client and manual evaluation (requires
 
   describe("settings.judgeModel", () => {
     it("round-trips through /api/settings and is the model the judge is asked for", async () => {
-      const initial = await (await settingsRoute.GET()).json();
+      const initial = await (
+        await settingsRoute.GET(new Request("http://test/api/settings"))
+      ).json();
       expect(initial.judgeModel).toBe("typesafe/jev-1.13");
 
       const patched = await settingsRoute.PATCH(
@@ -945,9 +958,13 @@ describe("evaluators: criteria, the judge client and manual evaluation (requires
       );
       expect(patched.status).toBe(200);
       expect((await patched.json()).judgeModel).toBe("typesafe/jev-2.0");
-      expect((await (await settingsRoute.GET()).json()).judgeModel).toBe(
-        "typesafe/jev-2.0",
-      );
+      expect(
+        (
+          await (
+            await settingsRoute.GET(new Request("http://test/api/settings"))
+          ).json()
+        ).judgeModel,
+      ).toBe("typesafe/jev-2.0");
 
       const agent = await seedAgent("settings agent");
       const run = await seedRun(agent.id);

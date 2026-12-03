@@ -18,8 +18,10 @@ export async function POST(req: Request) {
     mcpTools,
     memory,
     knowledge,
-    ...agentFields
+    chat,
+    ...rest
   } = parsed.data;
+  const agentFields = chat ? { ...rest, chatAccess: chat.access } : rest;
   const slug = agentFields.slug ?? agentSlug(agentFields.name);
 
   try {
@@ -35,6 +37,11 @@ export async function POST(req: Request) {
         mcpTools,
         memory,
         knowledge,
+        chatGroupIds: chat
+          ? chat.access === "groups"
+            ? (chat.groupIds ?? [])
+            : []
+          : undefined,
       });
       return created;
     });

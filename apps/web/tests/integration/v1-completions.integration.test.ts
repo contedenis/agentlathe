@@ -14,6 +14,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { makePdf } from "../pdf-fixture";
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
 
@@ -31,7 +32,13 @@ let provider: Server;
 let dbModule: typeof import("@agentlathe/db");
 let route: typeof import("../../app/v1/chat/completions/route");
 let agent: { id: string; name: string };
+let otherAgent: { id: string; name: string };
 let handleCompletion: ProviderHandler;
+let apiKeysModule: typeof import("../../lib/api-keys");
+let serviceToken: string;
+let personalToken: string;
+let personalKeyId: string;
+let owner: { id: string };
 
 const chunk = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`;
 
@@ -80,10 +87,15 @@ function streamingCompletion(deltas: string[]): ProviderHandler {
 function completionRequest(
   body: unknown,
   headers: Record<string, string> = {},
+  token: string | null = serviceToken,
 ) {
   return new Request("http://localhost/v1/chat/completions", {
     method: "POST",
-    headers: { "content-type": "application/json", ...headers },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
     body: JSON.stringify(body),
   });
 }
@@ -121,7 +133,20 @@ describe("POST /v1/chat/completions against a scripted provider (requires Docker
     provider = createServer((req, res) => {
       if (req.method === "GET" && req.url?.endsWith("/models")) {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ data: [] }));
+        res.end(
+          JSON.stringify({
+            data: [
+              {
+                id: "test/files",
+                architecture: { input_modalities: ["text", "image", "file"] },
+              },
+              {
+                id: "test/text-only",
+                architecture: { input_modalities: ["text"] },
+              },
+            ],
+          }),
+        );
         return;
       }
       let body = "";
@@ -158,6 +183,35 @@ describe("POST /v1/chat/completions against a scripted provider (requires Docker
       })
       .returning();
     agent = seeded;
+    [otherAgent] = await dbModule.db
+      .insert(dbModule.agents)
+      .values({
+        name: "v1-other-agent",
+        slug: dbModule.agentSlug("v1-other-agent"),
+        model: "test/model",
+      })
+      .returning();
+
+    apiKeysModule = await import("../../lib/api-keys");
+    [owner] = await dbModule.db
+      .insert(dbModule.users)
+      .values({ name: "Ana", email: "ana@example.com", role: "editor" })
+      .returning();
+    ({ token: serviceToken } = await apiKeysModule.createApiKey({
+      name: "widget",
+      kind: "service",
+      ownerUserId: null,
+      createdByUserId: null,
+      agentIds: [agent.id],
+    }));
+    ({ token: personalToken, id: personalKeyId } =
+      await apiKeysModule.createApiKey({
+        name: "laptop",
+        kind: "personal",
+        ownerUserId: owner.id,
+        createdByUserId: owner.id,
+        agentIds: null,
+      }));
   }, 60000);
 
   afterAll(async () => {
@@ -583,5 +637,280 @@ describe("POST /v1/chat/completions against a scripted provider (requires Docker
     } finally {
       await dbModule.db.delete(dbModule.memoryStores);
     }
+  });
+
+  describe("API keys", () => {
+    const ask = { messages: [{ role: "user", content: "hi" }], stream: true };
+
+    it("refuses a request without a key, or with an unknown one", async () => {
+      for (const token of [null, "alk_not-a-real-key"]) {
+        const res = await route.POST(
+          completionRequest({ model: agent.name, ...ask }, {}, token),
+        );
+        expect(res.status).toBe(401);
+        expect((await res.json()).error.code).toBe("invalid_api_key");
+      }
+    });
+
+    it("hides the agents a service key was not given", async () => {
+      const res = await route.POST(
+        completionRequest({ model: otherAgent.name, ...ask }),
+      );
+      expect(res.status).toBe(404);
+
+      const models = await import("../../app/v1/models/route");
+      const list = await (
+        await models.GET(
+          new Request("http://localhost/v1/models", {
+            headers: { authorization: `Bearer ${serviceToken}` },
+          }),
+        )
+      ).json();
+      expect(list.data.map((model: { id: string }) => model.id)).toEqual([
+        dbModule.agentSlug("v1-stream-agent"),
+      ]);
+    });
+
+    it("lets a service key name the subject, and records the key", async () => {
+      handleCompletion = streamingCompletion(["ok"]);
+      const res = await route.POST(
+        completionRequest(
+          { model: agent.name, ...ask },
+          { "x-subject-id": "customer-1" },
+        ),
+      );
+      await res.text();
+
+      const run = await vi.waitFor(async () => {
+        const recorded = await latestRun();
+        expect(recorded?.subjectId).toBe("customer-1");
+        return recorded;
+      });
+      expect(run.userId).toBeNull();
+      expect(run.apiKeyId).not.toBeNull();
+    });
+
+    it("makes a personal key act for its owner, whatever x-subject-id says", async () => {
+      handleCompletion = streamingCompletion(["ok"]);
+      const res = await route.POST(
+        completionRequest(
+          { model: otherAgent.name, ...ask },
+          { "x-subject-id": "someone-else" },
+          personalToken,
+        ),
+      );
+      expect(res.status).toBe(200);
+      await res.text();
+
+      const run = await vi.waitFor(async () => {
+        const recorded = await latestRun();
+        expect(recorded?.subjectId).toBe(owner.id);
+        return recorded;
+      });
+      expect(run.userId).toBe(owner.id);
+      expect(run.apiKeyId).toBe(personalKeyId);
+    });
+
+    it("stops a personal key when its owner is turned off, and a revoked key at once", async () => {
+      const { eq } = await import("drizzle-orm");
+      await dbModule.db
+        .update(dbModule.users)
+        .set({ disabled: true })
+        .where(eq(dbModule.users.id, owner.id));
+      const off = await route.POST(
+        completionRequest({ model: agent.name, ...ask }, {}, personalToken),
+      );
+      expect(off.status).toBe(401);
+      await dbModule.db
+        .update(dbModule.users)
+        .set({ disabled: false })
+        .where(eq(dbModule.users.id, owner.id));
+
+      await apiKeysModule.revokeApiKey(personalKeyId);
+      const revoked = await route.POST(
+        completionRequest({ model: agent.name, ...ask }, {}, personalToken),
+      );
+      expect(revoked.status).toBe(401);
+    });
+  });
+
+  describe("attachments", () => {
+    const PNG = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0,
+    ]).toString("base64");
+    let bodies: string[];
+
+    beforeEach(() => {
+      bodies = [];
+      handleCompletion = (body, res) => {
+        bodies.push(body);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            id: "gen-test",
+            object: "chat.completion",
+            created: 1,
+            model: "test/model",
+            choices: [
+              {
+                index: 0,
+                message: { role: "assistant", content: "Seen." },
+                finish_reason: "stop",
+              },
+            ],
+          }),
+        );
+      };
+    });
+
+    async function agentOn(model: string) {
+      const name = `v1-${model.replace(/\W/g, "-")}-${crypto.randomUUID().slice(0, 6)}`;
+      const [row] = await dbModule.db
+        .insert(dbModule.agents)
+        .values({
+          name,
+          slug: dbModule.agentSlug(name),
+          model,
+          recordTraffic: true,
+        })
+        .returning();
+      const { token } = await apiKeysModule.createApiKey({
+        name: `key-${name}`,
+        kind: "service",
+        ownerUserId: null,
+        createdByUserId: null,
+        agentIds: [row.id],
+      });
+      return { agent: row, token };
+    }
+
+    const ask = (model: string, content: unknown[]) => ({
+      model,
+      messages: [{ role: "user", content }],
+    });
+
+    async function transcriptOf(runId: string) {
+      const { eq } = await import("drizzle-orm");
+      const [row] = await dbModule.db
+        .select()
+        .from(dbModule.runTranscripts)
+        .where(eq(dbModule.runTranscripts.runId, runId));
+      return row;
+    }
+
+    it("sends a base64 image to the model and keeps only a link to it in the transcript", async () => {
+      const res = await route.POST(
+        completionRequest(
+          ask(agent.name, [
+            { type: "text", text: "What is this?" },
+            {
+              type: "image_url",
+              image_url: { url: `data:image/png;base64,${PNG}` },
+            },
+          ]),
+        ),
+      );
+      expect(res.status).toBe(200);
+      expect(bodies[0]).toContain(`data:image/png;base64,${PNG}`);
+
+      const sha = dbModule.sha256Hex(Buffer.from(PNG, "base64"));
+      const run = await vi.waitFor(async () => {
+        const latest = await latestRun();
+        expect(latest).toBeDefined();
+        return latest;
+      });
+      const transcript = await vi.waitFor(async () => {
+        const row = await transcriptOf(run.id);
+        expect(row).toBeDefined();
+        return row;
+      });
+      expect(JSON.stringify(transcript.input)).toContain(
+        `/api/attachments/${sha}`,
+      );
+      expect(JSON.stringify(transcript.input)).not.toContain(PNG);
+      await vi.waitFor(async () => {
+        const refs = await dbModule.db.select().from(dbModule.runAttachments);
+        expect(refs).toContainEqual({ runId: run.id, sha256: sha });
+      });
+      expect((await dbModule.getBlob(sha))?.mediaType).toBe("image/png");
+    });
+
+    it("passes an https image URL through to the provider without fetching it", async () => {
+      const url = "https://images.invalid/cat.png";
+      const res = await route.POST(
+        completionRequest(
+          ask(agent.name, [{ type: "image_url", image_url: { url } }]),
+        ),
+      );
+      expect(res.status).toBe(200);
+      const sent = JSON.parse(bodies[0]).messages.find(
+        (message: { role: string }) => message.role === "user",
+      );
+      expect(sent.content).toContainEqual(
+        expect.objectContaining({ type: "image_url", image_url: { url } }),
+      );
+    });
+
+    it("refuses an http image URL, a file_id, and an image for a model that cannot read one", async () => {
+      const textOnly = await agentOn("test/text-only");
+      const cases: [unknown[], string | null][] = [
+        [
+          [
+            {
+              type: "image_url",
+              image_url: { url: "http://169.254.169.254/x.png" },
+            },
+          ],
+          null,
+        ],
+        [[{ type: "file", file: { file_id: "file-123" } }], null],
+        [
+          [
+            {
+              type: "image_url",
+              image_url: { url: `data:image/png;base64,${PNG}` },
+            },
+          ],
+          textOnly.token,
+        ],
+      ];
+      for (const [content, token] of cases) {
+        const res = await route.POST(
+          completionRequest(
+            ask(token ? textOnly.agent.name : agent.name, content),
+            {},
+            token ?? serviceToken,
+          ),
+        );
+        expect(res.status).toBe(400);
+      }
+      expect(bodies).toHaveLength(0);
+    });
+
+    it("sends a PDF whole to a model that reads files, and as text to one that does not", async () => {
+      const pdf = Buffer.from(
+        makePdf(["The invoice total is 4321 euros."]),
+      ).toString("base64");
+      const file = {
+        type: "file",
+        file: {
+          filename: "invoice.pdf",
+          file_data: `data:application/pdf;base64,${pdf}`,
+        },
+      };
+      const files = await agentOn("test/files");
+      const native = await route.POST(
+        completionRequest(ask(files.agent.name, [file]), {}, files.token),
+      );
+      expect(native.status).toBe(200);
+      expect(bodies[0]).toContain("data:application/pdf;base64,");
+
+      const plain = await route.POST(
+        completionRequest(ask(agent.name, [file])),
+      );
+      expect(plain.status).toBe(200);
+      expect(bodies[1]).toContain("4321 euros");
+      expect(bodies[1]).not.toContain("application/pdf;base64");
+    });
   });
 });

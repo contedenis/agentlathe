@@ -15,6 +15,7 @@ const SETTING_KEY_TO_SOURCE: Record<
   trackV1Runs: "v1",
   trackMcpRuns: "mcp",
   trackScheduleRuns: "schedule",
+  trackChatRuns: "chat",
 };
 
 export function TrackingSettings({ settings }: { settings: AppSettings }) {

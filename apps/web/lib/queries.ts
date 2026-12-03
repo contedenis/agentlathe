@@ -7,6 +7,7 @@ import {
   agents,
   agentTools,
   agentVersions,
+  apiKeys,
   db,
   fixDrafts,
   isUuid,
@@ -15,12 +16,14 @@ import {
   type RunEvaluationSkipReason,
   type RunEvaluationStatus,
   runEvaluations,
+  runFeedback,
   runTranscripts,
   SECRET_ENV_PREFIX,
   scheduleOccurrences,
   schedules,
   skills,
   tools,
+  users,
 } from "@agentlathe/db";
 import {
   and,
@@ -152,12 +155,16 @@ const evaluationFilterCondition: Record<EvaluationFilter, SQL> = {
   )`,
 };
 
-// Needs attention = failed or carrying an open note; both stay useful at 10,000 runs.
+// Needs attention = failed, carrying an open note, or rated down and not reviewed yet.
 const needsAttentionFilter = or(
   eq(agentRuns.status, "error"),
   sql`exists (
     select 1 from ${fixDrafts}
     where ${fixDrafts.runId} = ${agentRuns.id} and ${fixDrafts.status} = 'open'
+  )`,
+  sql`exists (
+    select 1 from ${runFeedback}
+    where ${runFeedback.runId} = ${agentRuns.id} and ${runFeedback.rating} = 'down' and ${runFeedback.reviewedAt} is null
   )`,
 );
 
@@ -170,6 +177,12 @@ function runsWhere(filter: RunsFilter) {
     filter.subject ? eq(agentRuns.subjectId, filter.subject) : undefined,
     filter.agent ? eq(agentRuns.agentId, filter.agent) : undefined,
     filter.attention ? needsAttentionFilter : undefined,
+    filter.feedback
+      ? sql`exists (
+          select 1 from ${runFeedback}
+          where ${runFeedback.runId} = ${agentRuns.id} and ${runFeedback.rating} = ${filter.feedback}
+        )`
+      : undefined,
   );
   return {
     baseFilter,
@@ -216,6 +229,7 @@ export async function listRunsPage({
     evaluation: "",
     agent: "",
     attention: false,
+    feedback: "",
     ...runsFilter,
   });
 
@@ -231,6 +245,8 @@ export async function listRunsPage({
         agentId: agents.id,
         agentName: agents.name,
         openDrafts: openDraftCount,
+        feedbackRating: runFeedback.rating,
+        feedbackReviewed: sql<boolean>`${runFeedback.reviewedAt} is not null`,
         evaluationTotal: evaluationCount(),
         evaluationFailed: evaluationCount(sql`${effectiveVerdict} = 'fail'`),
         evaluationNeedsReview: evaluationCount(unreviewedNeedsReview),
@@ -247,6 +263,7 @@ export async function listRunsPage({
       })
       .from(agentRuns)
       .innerJoin(agents, eq(agentRuns.agentId, agents.id))
+      .leftJoin(runFeedback, eq(runFeedback.runId, agentRuns.id))
       .where(filter)
       .orderBy(desc(agentRuns.createdAt))
       .limit(limit)
@@ -293,6 +310,7 @@ export async function getRunForReview(id: string) {
       model: agentRuns.model,
       threadId: agentRuns.threadId,
       subjectId: agentRuns.subjectId,
+      userId: agentRuns.userId,
       durationMs: agentRuns.durationMs,
       steps: agentRuns.steps,
       toolCalls: agentRuns.toolCalls,
@@ -312,6 +330,10 @@ export async function getRunForReview(id: string) {
       scheduleTimezone: schedules.timezone,
       scheduledFor: scheduleOccurrences.nominalAt,
       scheduleStartedAt: scheduleOccurrences.startedAt,
+      callerName: sql<
+        string | null
+      >`coalesce(nullif(${users.name}, ''), ${users.email})`,
+      apiKeyName: apiKeys.name,
       input: runTranscripts.input,
       output: runTranscripts.output,
       hasTranscript: sql<boolean>`${runTranscripts.runId} is not null`,
@@ -322,6 +344,8 @@ export async function getRunForReview(id: string) {
     .leftJoin(runTranscripts, eq(runTranscripts.runId, agentRuns.id))
     .leftJoin(schedules, eq(schedules.id, agentRuns.scheduleId))
     .leftJoin(scheduleOccurrences, eq(scheduleOccurrences.runId, agentRuns.id))
+    .leftJoin(users, eq(users.id, agentRuns.userId))
+    .leftJoin(apiKeys, eq(apiKeys.id, agentRuns.apiKeyId))
     .where(eq(agentRuns.id, id))
     .limit(1);
   if (!row) return undefined;
@@ -605,9 +629,11 @@ export async function getDashboardData() {
         createdAt: agentRuns.createdAt,
         agentName: agents.name,
         openDrafts: openDraftCount,
+        ratedDown: sql<boolean>`${runFeedback.rating} = 'down' and ${runFeedback.reviewedAt} is null`,
       })
       .from(agentRuns)
       .innerJoin(agents, eq(agentRuns.agentId, agents.id))
+      .leftJoin(runFeedback, eq(runFeedback.runId, agentRuns.id))
       .where(needsAttentionFilter)
       .orderBy(desc(agentRuns.createdAt))
       .limit(6),

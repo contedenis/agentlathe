@@ -4,3 +4,4 @@ export {
   isToolUIPart,
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "ai";
+export type { ToolActivity, ToolActivityState } from "./stream-ui";

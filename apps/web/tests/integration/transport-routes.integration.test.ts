@@ -8,6 +8,13 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
+const testCaller = vi.hoisted(() => ({
+  current: null as import("../../lib/api-key-policy").ApiCaller | null,
+}));
+vi.mock("@/lib/api-keys", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/api-keys")>()),
+  authenticateApiKey: async () => testCaller.current,
+}));
 
 const migrationsFolder = fileURLToPath(
   new URL("../../../../packages/db/drizzle", import.meta.url),
@@ -95,6 +102,22 @@ describe("transport routes (requires Docker)", () => {
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const { migrate } = await import("drizzle-orm/node-postgres/migrator");
     await migrate(drizzle(dbModule.getPool()), { migrationsFolder });
+    const [testKey] = await dbModule.db
+      .insert(dbModule.apiKeys)
+      .values({
+        name: "test",
+        kind: "service",
+        tokenHash: "test-key-hash",
+        tokenPrefix: "alk_test",
+      })
+      .returning();
+    testCaller.current = {
+      apiKeyId: testKey.id,
+      kind: "service",
+      userId: null,
+      allAgents: true,
+      agentIds: [],
+    };
 
     chatCompletionsRoute = await import("../../app/v1/chat/completions/route");
     modelsRoute = await import("../../app/v1/models/route");
@@ -228,7 +251,9 @@ describe("transport routes (requires Docker)", () => {
 
   describe("GET /v1/models", () => {
     it("lists the active agent and excludes the inactive one", async () => {
-      const res = await modelsRoute.GET();
+      const res = await modelsRoute.GET(
+        new Request("http://localhost/v1/models"),
+      );
       expect(res.status).toBe(200);
       const json = await res.json();
       const ids = (json.data as Array<{ id: string }>).map((row) => row.id);
@@ -240,7 +265,9 @@ describe("transport routes (requires Docker)", () => {
       expect(displayNameAgent.slug).toBe("transport-support-bot");
       expect(displayNameAgent.slug).not.toBe(displayNameAgent.name);
 
-      const json = await (await modelsRoute.GET()).json();
+      const json = await (
+        await modelsRoute.GET(new Request("http://localhost/v1/models"))
+      ).json();
       const ids = (json.data as Array<{ id: string }>).map((row) => row.id);
 
       expect(ids).toContain(displayNameAgent.slug);

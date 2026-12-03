@@ -1,5 +1,6 @@
 import { agentSlug } from "@agentlathe/db";
 import { expect, type Page, test } from "@playwright/test";
+import { adminFetch } from "./admin-fetch";
 import { APP_PORT } from "./port.mjs";
 import { stackPool } from "./stack-db";
 
@@ -222,11 +223,14 @@ test.describe("review UI", () => {
 
   test("manages an agent's lifecycle through the UI", async ({ page }) => {
     const editableName = `Editable ${STAMP}`;
-    const created = await fetch(`http://localhost:${APP_PORT}/api/agents`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: editableName, model: "test/model" }),
-    }).then((res) => res.json());
+    const created = await adminFetch(
+      `http://localhost:${APP_PORT}/api/agents`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: editableName, model: "test/model" }),
+      },
+    ).then((res) => res.json());
     editableAgentId = created.id;
 
     await page.goto(`/agents/${editableAgentId}`);

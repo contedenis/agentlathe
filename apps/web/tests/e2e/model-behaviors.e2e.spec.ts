@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { adminFetch } from "./admin-fetch";
 import { APP_PORT } from "./port.mjs";
 import { stackPool } from "./stack-db";
 
@@ -16,7 +17,7 @@ async function createAgent(body: {
   toolIds?: string[];
   subAgentIds?: string[];
 }): Promise<string> {
-  const response = await fetch(`${BASE_URL}/api/agents`, {
+  const response = await adminFetch(`${BASE_URL}/api/agents`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -56,7 +57,8 @@ test.describe("model behaviors", () => {
     await page.goto(`/agents/${agentId}`);
 
     const input = page.getByRole("textbox", {
-      name: "Write a message (Enter sends, Shift+Enter adds a line break)",
+      name: "Message",
+      exact: true,
     });
     await input.fill("hola");
     await input.press("Enter");
@@ -92,7 +94,8 @@ test.describe("model behaviors", () => {
     await page.goto(`/agents/${agentId}`);
 
     const input = page.getByRole("textbox", {
-      name: "Write a message (Enter sends, Shift+Enter adds a line break)",
+      name: "Message",
+      exact: true,
     });
     const message = "Write a very long essay about the history of numbers.";
     await input.fill(message);
@@ -127,7 +130,8 @@ test.describe("model behaviors", () => {
     await page.goto(`/agents/${agentId}`);
 
     const input = page.getByRole("textbox", {
-      name: "Write a message (Enter sends, Shift+Enter adds a line break)",
+      name: "Message",
+      exact: true,
     });
 
     await input.fill("What is the number right now? Use your tool.");
@@ -177,7 +181,8 @@ test.describe("model behaviors", () => {
     await page.goto(`/agents/${parentId}`);
 
     const input = page.getByRole("textbox", {
-      name: "Write a message (Enter sends, Shift+Enter adds a line break)",
+      name: "Message",
+      exact: true,
     });
     await input.fill("What is the number? Ask your sub-agent.");
     await input.press("Enter");

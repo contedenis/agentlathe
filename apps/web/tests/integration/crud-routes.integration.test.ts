@@ -9,6 +9,17 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
+vi.mock("@/lib/auth", () => ({
+  requireRole: async () => ({
+    user: {
+      id: "00000000-0000-4000-8000-000000000001",
+      email: "admin@agentlathe.test",
+      name: "admin",
+      role: "admin",
+      disabled: false,
+    },
+  }),
+}));
 
 const migrationsFolder = fileURLToPath(
   new URL("../../../../packages/db/drizzle", import.meta.url),
@@ -602,7 +613,9 @@ describe("CRUD routes (requires Docker)", () => {
       expect(created.authConfig).toBeUndefined();
       expect(created.hasAuth).toBe(true);
 
-      const listRes = await mcpServersRoute.GET();
+      const listRes = await mcpServersRoute.GET(
+        new Request("http://test/api/mcp-servers"),
+      );
       const list = await listRes.json();
       const listed = list.find((row: { id: string }) => row.id === created.id);
       expect(listed.authConfig).toBeUndefined();
@@ -846,13 +859,16 @@ describe("CRUD routes (requires Docker)", () => {
 
   describe("settings", () => {
     it("GET returns the defaults", async () => {
-      const res = await settingsRoute.GET();
+      const res = await settingsRoute.GET(
+        new Request("http://test/api/settings"),
+      );
       const body = await res.json();
       expect(body).toEqual({
         trackDashboardRuns: true,
         trackV1Runs: false,
         trackMcpRuns: false,
         trackScheduleRuns: true,
+        trackChatRuns: true,
         agentRunTtlDays: 90,
         transcriptTtlDays: 14,
         judgeModel: "typesafe/jev-1.13",
@@ -870,7 +886,9 @@ describe("CRUD routes (requires Docker)", () => {
       const body = await res.json();
       expect(body.trackV1Runs).toBe(true);
 
-      const getRes = await settingsRoute.GET();
+      const getRes = await settingsRoute.GET(
+        new Request("http://test/api/settings"),
+      );
       const getBody = await getRes.json();
       expect(getBody.trackV1Runs).toBe(true);
     });
@@ -901,7 +919,9 @@ describe("CRUD routes (requires Docker)", () => {
       const body = await res.json();
       expect(body.transcriptTtlDays).toBe(30);
 
-      const getRes = await settingsRoute.GET();
+      const getRes = await settingsRoute.GET(
+        new Request("http://test/api/settings"),
+      );
       const getBody = await getRes.json();
       expect(getBody.transcriptTtlDays).toBe(30);
     });

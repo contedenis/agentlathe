@@ -2,14 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@agentlathe/db", () => ({
   deleteExpiredAgentRuns: vi.fn(),
+  deleteExpiredSessions: vi.fn(),
   deleteExpiredTranscripts: vi.fn(),
+  deleteUnusedBlobs: vi.fn(),
 }));
 vi.mock("next/server", () => ({ after: vi.fn() }));
 
 import type { AppSettings } from "@agentlathe/db";
 import {
   deleteExpiredAgentRuns,
+  deleteExpiredSessions,
   deleteExpiredTranscripts,
+  deleteUnusedBlobs,
 } from "@agentlathe/db";
 import { after } from "next/server";
 import { scheduleRetentionSweep } from "./retention";
@@ -19,6 +23,7 @@ const settings: AppSettings = {
   trackV1Runs: false,
   trackMcpRuns: false,
   trackScheduleRuns: true,
+  trackChatRuns: true,
   agentRunTtlDays: 90,
   transcriptTtlDays: 14,
   judgeModel: "typesafe/jev-1.13",
@@ -48,6 +53,8 @@ describe("scheduleRetentionSweep", () => {
 
     expect(deleteExpiredAgentRuns).toHaveBeenCalledWith(90);
     expect(deleteExpiredTranscripts).toHaveBeenCalledWith(14);
+    expect(deleteExpiredSessions).toHaveBeenCalled();
+    expect(deleteUnusedBlobs).toHaveBeenCalled();
   });
 
   it("swallows an error from a delete instead of letting it reject", async () => {

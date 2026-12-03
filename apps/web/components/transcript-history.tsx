@@ -2,7 +2,9 @@ import { isToolUIPart, type UIMessage } from "@agentlathe/runner/chat-ui";
 import { MessageSquarePlusIcon } from "lucide-react";
 import { ConversationEmptyState } from "@/components/ai-elements/conversation";
 import { Message, MessageContent } from "@/components/ai-elements/message";
+import { Reasoning } from "@/components/ai-elements/reasoning";
 import { Response } from "@/components/ai-elements/response";
+import { AttachmentView } from "@/components/chat/chat-attachments";
 import { FixDraftChip } from "@/components/fix-draft-chip";
 import {
   type MessagePart,
@@ -142,6 +144,24 @@ export function TranscriptHistory({
                       </Response>
                     );
                   }
+                  if (part.type === "file")
+                    return (
+                      <AttachmentView
+                        // biome-ignore lint/suspicious/noArrayIndexKey: file parts have no id and the array is persisted.
+                        key={`${stableId}-file-${index}`}
+                        url={part.url}
+                        filename={part.filename}
+                        mediaType={part.mediaType}
+                      />
+                    );
+                  if (part.type === "reasoning")
+                    return (
+                      <Reasoning
+                        // biome-ignore lint/suspicious/noArrayIndexKey: reasoning parts have no id and the array is persisted.
+                        key={`${stableId}-reasoning-${index}`}
+                        text={part.text}
+                      />
+                    );
                   if (!isToolUIPart(part)) return null;
                   return (
                     <ToolCallPart

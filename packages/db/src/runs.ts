@@ -3,6 +3,7 @@ import { db } from "./client";
 import {
   DEFAULT_AGENT_RUN_TTL_DAYS,
   DEFAULT_JUDGE_MODEL,
+  DEFAULT_TRACK_CHAT_RUNS,
   DEFAULT_TRACK_DASHBOARD_RUNS,
   DEFAULT_TRACK_MCP_RUNS,
   DEFAULT_TRACK_SCHEDULE_RUNS,
@@ -17,7 +18,9 @@ import {
   type MemorySeen,
   type RunWarning,
   runTranscripts,
+  sessions,
   settings,
+  verifications,
 } from "./schema";
 
 export type TrackingFlags = {
@@ -25,6 +28,7 @@ export type TrackingFlags = {
   trackV1Runs: boolean;
   trackMcpRuns: boolean;
   trackScheduleRuns: boolean;
+  trackChatRuns: boolean;
 };
 
 export type AppSettings = TrackingFlags & {
@@ -39,6 +43,7 @@ const TRACK_COLUMN = {
   v1: "trackV1Runs",
   mcp: "trackMcpRuns",
   schedule: "trackScheduleRuns",
+  chat: "trackChatRuns",
 } as const satisfies Record<AgentRunSource, keyof TrackingFlags>;
 
 export function isTrackingEnabled(
@@ -53,6 +58,7 @@ const DEFAULTS: AppSettings = {
   trackV1Runs: DEFAULT_TRACK_V1_RUNS,
   trackMcpRuns: DEFAULT_TRACK_MCP_RUNS,
   trackScheduleRuns: DEFAULT_TRACK_SCHEDULE_RUNS,
+  trackChatRuns: DEFAULT_TRACK_CHAT_RUNS,
   agentRunTtlDays: DEFAULT_AGENT_RUN_TTL_DAYS,
   transcriptTtlDays: DEFAULT_TRANSCRIPT_TTL_DAYS,
   judgeModel: DEFAULT_JUDGE_MODEL,
@@ -66,6 +72,7 @@ export async function getSettings(): Promise<AppSettings> {
       trackV1Runs: settings.trackV1Runs,
       trackMcpRuns: settings.trackMcpRuns,
       trackScheduleRuns: settings.trackScheduleRuns,
+      trackChatRuns: settings.trackChatRuns,
       agentRunTtlDays: settings.agentRunTtlDays,
       transcriptTtlDays: settings.transcriptTtlDays,
       judgeModel: settings.judgeModel,
@@ -91,6 +98,7 @@ export async function setSettings(
       trackV1Runs: settings.trackV1Runs,
       trackMcpRuns: settings.trackMcpRuns,
       trackScheduleRuns: settings.trackScheduleRuns,
+      trackChatRuns: settings.trackChatRuns,
       agentRunTtlDays: settings.agentRunTtlDays,
       transcriptTtlDays: settings.transcriptTtlDays,
       judgeModel: settings.judgeModel,
@@ -110,6 +118,8 @@ export type AgentRunRecord = {
   agentId: string;
   agentVersionId?: string | null;
   scheduleId?: string | null;
+  userId?: string | null;
+  apiKeyId?: string | null;
   source: AgentRunSource;
   threadId?: string | null;
   subjectId?: string | null;
@@ -235,6 +245,46 @@ export async function deleteExpiredAgentRuns(ttlDays: number): Promise<void> {
       .returning({ id: agentRuns.id });
     return deleted.length;
   });
+}
+
+export async function deleteExpiredSessions(): Promise<void> {
+  const now = new Date();
+  await Promise.all([
+    deleteInBatches(async () => {
+      const deleted = await db
+        .delete(sessions)
+        .where(
+          inArray(
+            sessions.id,
+            db
+              .select({ id: sessions.id })
+              .from(sessions)
+              .where(lt(sessions.expiresAt, now))
+              .limit(RETENTION_BATCH)
+              .for("update", { skipLocked: true }),
+          ),
+        )
+        .returning({ id: sessions.id });
+      return deleted.length;
+    }),
+    deleteInBatches(async () => {
+      const deleted = await db
+        .delete(verifications)
+        .where(
+          inArray(
+            verifications.id,
+            db
+              .select({ id: verifications.id })
+              .from(verifications)
+              .where(lt(verifications.expiresAt, now))
+              .limit(RETENTION_BATCH)
+              .for("update", { skipLocked: true }),
+          ),
+        )
+        .returning({ id: verifications.id });
+      return deleted.length;
+    }),
+  ]);
 }
 
 export async function appendRunWarnings(

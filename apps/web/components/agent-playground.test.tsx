@@ -53,10 +53,16 @@ describe("AgentPlayground", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<AgentPlayground agentId="agent-1" />);
+    render(
+      <AgentPlayground
+        agentId="agent-1"
+        agentName="Support"
+        agentSlug="support"
+      />,
+    );
 
     await user.type(
-      screen.getByPlaceholderText(/Write a message/),
+      screen.getByRole("textbox", { name: "Message" }),
       "clean the workspace",
     );
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -107,9 +113,15 @@ describe("AgentPlayground", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<AgentPlayground agentId="agent-1" />);
+    render(
+      <AgentPlayground
+        agentId="agent-1"
+        agentName="Support"
+        agentSlug="support"
+      />,
+    );
 
-    await user.type(screen.getByPlaceholderText(/Write a message/), "hello");
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "hello");
     await user.click(screen.getByRole("button", { name: "Send" }));
 
     const runLink = await screen.findByRole("link", { name: "Open run" });

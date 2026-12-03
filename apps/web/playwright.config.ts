@@ -12,6 +12,7 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     baseURL: `http://localhost:${APP_PORT}`,
+    storageState: "./tests/e2e/.auth/admin.json",
     trace: "retain-on-failure",
   },
 });

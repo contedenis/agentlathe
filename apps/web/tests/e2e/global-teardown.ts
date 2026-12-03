@@ -19,6 +19,7 @@ export default async function globalTeardown() {
   if (!existsSync(STATE_FILE)) return;
   const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as {
     containerId?: string;
+    dexContainerId?: string;
     appPid?: number;
     toolServerPid?: number;
     persistent?: boolean;
@@ -27,9 +28,10 @@ export default async function globalTeardown() {
 
   killTree(state.appPid);
   killTree(state.toolServerPid);
-  if (state.containerId) {
+  for (const id of [state.containerId, state.dexContainerId]) {
+    if (!id) continue;
     try {
-      execSync(`docker rm -f ${state.containerId}`, { stdio: "ignore" });
+      execSync(`docker rm -f ${id}`, { stdio: "ignore" });
     } catch {}
   }
   unlinkSync(STATE_FILE);

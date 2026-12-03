@@ -1,6 +1,7 @@
 import {
   AGENT_SLUG_MAX_LENGTH,
   AGENT_SLUG_PATTERN,
+  CHAT_ACCESS,
   KNOWLEDGE_MODES,
   MAX_MEMORY_CHAR_LIMIT,
   RUN_LABEL_MAX_LENGTH,
@@ -62,6 +63,11 @@ const knowledgeSchema = z
     { message: "each collection can be attached once" },
   );
 
+const chatSchema = z.object({
+  access: z.enum(CHAT_ACCESS),
+  groupIds: z.array(uuidSchema).max(500).optional(),
+});
+
 const base = {
   name: z.string().min(1),
   slug: slugSchema.optional(),
@@ -72,12 +78,14 @@ const base = {
   isActive: z.boolean().optional(),
   recordTraffic: z.boolean().optional(),
   autoEvaluate: z.boolean().optional(),
+  showReasoning: z.boolean().optional(),
   skillIds: z.array(uuidSchema).optional(),
   toolIds: z.array(uuidSchema).optional(),
   subAgentIds: z.array(uuidSchema).optional(),
   mcpTools: z.array(agentMcpToolSchema).optional(),
   memory: memorySchema.optional(),
   knowledge: knowledgeSchema.optional(),
+  chat: chatSchema.optional(),
 };
 
 export const agentCreateSchema = z.object(base);

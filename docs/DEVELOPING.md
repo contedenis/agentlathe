@@ -1,10 +1,51 @@
 # Developing
 
-How to work on the agentlathe codebase — scripts, test levels, and conventions. For getting it running in the first place, see the [quickstart](../README.md#quickstart-with-docker) or [running without Docker](DEPLOYMENT.md#running-without-docker).
+How to work on the agentlathe codebase — scripts, test levels, and conventions. For getting it running in the first place, see the [quickstart](../README.md#quickstart) or [running without Docker](DEPLOYMENT.md#running-without-docker).
 
 ## Prerequisites
 
 The [requirements](../README.md#requirements) plus one thing: **Docker**, which development needs and running the app does not. It is required for `test:integration` and `test:e2e`, and not for `test`, `lint`, `typecheck` or `build`.
+
+## Signing in locally
+
+The dashboard needs a sign-in, and sign-in needs an OIDC identity provider. For development, `docker-compose.yml` has a [Dex](https://dexidp.io) under the `dev-idp` profile, configured in [`dev/dex.yaml`](../dev/dex.yaml) with three users whose password is `password`: `admin@agentlathe.test`, `editor@agentlathe.test` and `user@agentlathe.test`. Start it with:
+
+```bash
+docker compose --profile dev-idp up -d dex
+```
+
+Compose reads the whole file to start one service, so the root `.env` needs `PROVIDER_API_KEY` and `AUTH_SECRET` even for this. Then point `pnpm dev` at it in `apps/web/.env.local`:
+
+```bash
+AUTH_SECRET=dev-only-secret-dev-only-secret-dev-only
+OIDC_ISSUER=http://localhost:5556/dex
+OIDC_CLIENT_ID=agentlathe
+OIDC_CLIENT_SECRET=agentlathe-dev-secret
+OIDC_PROVIDER_NAME=Dex
+ADMIN_EMAIL=admin@agentlathe.test
+```
+
+Sign in as the admin first; the editor and the user start as pending until the admin gives them a role on **Users**. Dex only redirects back to `http://localhost:3000`: to run the dev server elsewhere, add that origin's `/api/auth/callback/oidc` to `redirectURIs` in `dev/dex.yaml` and set `APP_URL`. The issuer is `localhost`, which the `app` container cannot reach, so this setup is for `pnpm dev`, not for the compose `app`. Dex keeps nothing on disk; the accounts live in agentlathe's database. The browser E2E suite starts a Dex of its own and needs none of this.
+
+## Attachments in S3 locally
+
+Attachments go to Postgres unless `S3_BUCKET` is set. To try the S3 path, `docker-compose.yml` has a [SeaweedFS](https://github.com/seaweedfs/seaweedfs) S3 server under the `dev-s3` profile; it checks no credentials and keeps nothing once removed. As for Dex, the root `.env` needs `PROVIDER_API_KEY` and `AUTH_SECRET`:
+
+```bash
+docker compose --profile dev-s3 up -d s3
+curl -X PUT http://localhost:8333/agentlathe   # creates the bucket
+```
+
+Then in `apps/web/.env.local`:
+
+```bash
+S3_BUCKET=agentlathe
+S3_ENDPOINT=http://localhost:8333
+S3_ACCESS_KEY_ID=dev
+S3_SECRET_ACCESS_KEY=dev
+```
+
+The integration suite of `packages/db` starts a SeaweedFS of its own and needs none of this.
 
 ## Scripts
 

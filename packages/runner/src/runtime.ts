@@ -283,6 +283,7 @@ async function assembleRuntime(
       agent: runtime,
       cleanup: composed.cleanup,
       toolKinds,
+      approvalToolNames,
       // Own steps only: a step cap must mean the same here as in the SDK's stepCountIs.
       ownSteps: (): number => collector.snapshot().steps,
       stats: (): AgentRunStats => {

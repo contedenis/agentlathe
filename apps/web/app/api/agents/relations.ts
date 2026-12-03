@@ -1,4 +1,5 @@
 import {
+  agentChatGroups,
   agentKnowledge,
   agentMcpTools,
   agentSkills,
@@ -16,7 +17,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type RelationsInput = Pick<
   Partial<AgentInput>,
   "skillIds" | "toolIds" | "subAgentIds" | "mcpTools" | "memory" | "knowledge"
->;
+> & { chatGroupIds?: string[] };
 
 type MemoryInput = NonNullable<AgentInput["memory"]>;
 
@@ -64,6 +65,17 @@ export async function replaceAgentRelations(
   agentId: string,
   input: RelationsInput,
 ) {
+  if (input.chatGroupIds !== undefined) {
+    await tx
+      .delete(agentChatGroups)
+      .where(eq(agentChatGroups.agentId, agentId));
+    const groupIds = [...new Set(input.chatGroupIds)];
+    if (groupIds.length > 0)
+      await tx
+        .insert(agentChatGroups)
+        .values(groupIds.map((groupId) => ({ agentId, groupId })));
+  }
+
   if (input.skillIds !== undefined) {
     await tx.delete(agentSkills).where(eq(agentSkills.agentId, agentId));
     if (input.skillIds.length > 0) {

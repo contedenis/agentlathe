@@ -32,6 +32,13 @@ vi.mock("../../lib/evaluations", async (importOriginal) => {
   evaluationsSpy.hasActiveCriteria.mockImplementation(actual.hasActiveCriteria);
   return { ...actual, ...evaluationsSpy };
 });
+const testCaller = vi.hoisted(() => ({
+  current: null as import("../../lib/api-key-policy").ApiCaller | null,
+}));
+vi.mock("@/lib/api-keys", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/api-keys")>()),
+  authenticateApiKey: async () => testCaller.current,
+}));
 
 const migrationsFolder = fileURLToPath(
   new URL("../../../../packages/db/drizzle", import.meta.url),
@@ -284,6 +291,22 @@ describe("automatic evaluation of recorded runs (requires Docker)", () => {
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const { migrate } = await import("drizzle-orm/node-postgres/migrator");
     await migrate(drizzle(dbModule.getPool()), { migrationsFolder });
+    const [testKey] = await dbModule.db
+      .insert(dbModule.apiKeys)
+      .values({
+        name: "test",
+        kind: "service",
+        tokenHash: "test-key-hash",
+        tokenPrefix: "alk_test",
+      })
+      .returning();
+    testCaller.current = {
+      apiKeyId: testKey.id,
+      kind: "service",
+      userId: null,
+      allAgents: true,
+      agentIds: [],
+    };
 
     chatRoute = await import("../../app/api/agents/[id]/chat/route");
     v1Route = await import("../../app/v1/chat/completions/route");

@@ -4,7 +4,7 @@ Running agentlathe outside the Docker quickstart, and what to get right before i
 
 ## Running without Docker
 
-You supply the Postgres. **Give agentlathe a database of its own** — it cannot share one. The migrations create 29 tables in `public`, and six of the names are generic enough to collide with something you already have: `agents`, `tools`, `skills`, `settings`, `schedules`, `mcp_servers`. Pointed at a database that already uses one of those, the migration aborts on the first collision and prints the `CREATE TABLE` it could not run, without saying that the name was already taken.
+You supply the Postgres. **Give agentlathe a database of its own** — it cannot share one. The migrations create 45 tables in `public`, and ten of the names are generic enough to collide with something you already have: `agents`, `tools`, `skills`, `settings`, `schedules`, `mcp_servers`, `users`, `sessions`, `accounts`, `chats`. Pointed at a database that already uses one of those, the migration aborts on the first collision and prints the `CREATE TABLE` it could not run, without saying that the name was already taken.
 
 Its own schema is not a way around this: a `DATABASE_URL` carrying `?options=-c%20search_path%3D...` does set the search path, but the generated foreign keys are qualified as `"public"."agents"`, so the run dies on the first constraint instead.
 
@@ -39,13 +39,18 @@ DATABASE_URL=postgres://postgres:postgres@localhost:5432/agentplatform \
 cat > apps/web/.env.local <<'EOF'
 DATABASE_URL=postgres://postgres:postgres@localhost:5432/agentplatform
 PROVIDER_API_KEY=sk-or-...
+AUTH_SECRET=<openssl rand -base64 32>
+OIDC_ISSUER=...
+OIDC_CLIENT_ID=...
+OIDC_CLIENT_SECRET=...
+ADMIN_EMAIL=you@example.com
 EOF
 
 # 4. run
 pnpm dev
 ```
 
-`apps/web/.env.local` is gitignored and is also where the e2e suite looks for `PROVIDER_API_KEY` — and where `AGENTLATHE_SECRET_*` variables (MCP auth references, see [docs/USAGE.md](USAGE.md#mcp-servers)) go when running without compose.
+The `OIDC_*` values come from your identity provider ([Sign-in](#sign-in)); for a local Dex with test users, see [DEVELOPING.md](DEVELOPING.md#signing-in-locally). `apps/web/.env.local` is gitignored and is also where the e2e suite looks for `PROVIDER_API_KEY` — and where `AGENTLATHE_SECRET_*` variables (MCP auth references, see [docs/USAGE.md](USAGE.md#mcp-servers)) go when running without compose.
 
 Note that `pnpm dev` does **not** bind to localhost the way the compose stack does — Next's dev server listens on all interfaces unless you pass a hostname (`next dev -H 127.0.0.1`).
 
@@ -62,11 +67,11 @@ The [`Dockerfile`](../Dockerfile) is a multi-stage build with two consumable tar
 
 **Health endpoint.** `GET /api/health` does a `select 1` against the database and returns `200 {"status":"ok"}` or `503 {"status":"error"}`. Use it as your orchestrator's liveness/readiness probe and as the upstream check in your proxy; the compose stack already uses it as the app container's health check.
 
-**Put a reverse proxy with authentication in front of it. This is not optional.** agentlathe has no auth of its own. Anyone who reaches the dashboard can read every transcript you recorded, edit every agent, call every tool those agents can reach, and run JavaScript in the skill sandbox on your server. Terminate TLS and authenticate at the proxy (nginx/Caddy with OAuth2 or basic auth, an authenticating load balancer, a VPN), and keep the app itself bound to loopback or a private network.
+**Configure [sign-in](#sign-in) before anyone else can reach it.** The dashboard requires an account from your identity provider, and `/v1/*` and `/mcp/*` an API key, created under **API keys**. Terminate TLS at a reverse proxy, and keep the app itself bound to loopback or a private network.
 
-**If the proxy authenticates the callers of `/v1` or MCP, let it name the subject.** agentlathe takes `x-subject-id` as sent, and a run's subject picks which memory it reads and writes. Have the proxy set `x-subject-id` from the identity it checked, overwriting any value the client sent, so one caller cannot act as another; the header is agentlathe's own name, not one auth proxies set for you (such as `x-user` or `x-forwarded-user`). See [SECURITY.md](../SECURITY.md#memory-trusts-the-callers-labels-and-keeps-what-it-is-told).
+**Give each integration its own service key, and let it name the subject.** With a service key agentlathe takes `x-subject-id` as sent, and a run's subject picks which memory it reads and writes, so the integration must set it from the identity it checked, never from what its users send. A personal key needs none of this: its runs act for its owner. See [SECURITY.md](../SECURITY.md#memory-trusts-the-callers-labels-and-keeps-what-it-is-told).
 
-**Back up the `postgres_data` volume.** It holds everything: agents, tool definitions, MCP credentials **in plaintext** (except headers stored as `AGENTLATHE_SECRET_*` env references, which carry only the variable name — see [SECURITY.md](../SECURITY.md#secrets-are-stored-in-plaintext)), runs, transcripts, agent memory and knowledge documents (the original files and their text) **in plaintext**. A database dump is therefore a dump of every secret and every recorded conversation — treat the backups with the same care as the database. See [SECURITY.md](../SECURITY.md).
+**Back up the `postgres_data` volume.** It holds everything: agents, tool definitions, MCP credentials **in plaintext** (except headers stored as `AGENTLATHE_SECRET_*` env references, which carry only the variable name — see [SECURITY.md](../SECURITY.md#secrets-are-stored-in-plaintext)), runs, transcripts, chats and their attachments, agent memory and knowledge documents (the original files and their text) **in plaintext**. With `S3_BUCKET` set, attachments live in that bucket instead: back it up together with the volume. A database dump is therefore a dump of every secret and every recorded conversation — treat the backups with the same care as the database. See [SECURITY.md](../SECURITY.md).
 
 **This is not a Vercel deployment.** It needs a persistent Postgres it owns (not just any connection string — the TTL sweeps, the run recorder and the migration story assume it) and a long-lived process: streaming completions, MCP clients held open for the duration of a run, MCP approval elicitations that block on a human, run evaluations and knowledge documents that are processed in the background after the response has gone out, and the [scheduler](#the-scheduler). A container platform (Docker Compose, Fly, Railway, a VM, Kubernetes) fits; a serverless function does not.
 
@@ -79,6 +84,44 @@ The [`Dockerfile`](../Dockerfile) is a multi-stage build with two consumable tar
 **Runs are stopped after 30 minutes.** `RUN_TIMEOUT_SECONDS` is how long a run may take before it is stopped and recorded as failed, 1800 by default; raise it for agents that legitimately run longer. Compose reads it from `.env`.
 
 **An endpoint that reports no context sizes needs `CONTEXT_LIMIT_FALLBACK`.** It is the context size, in tokens, assumed for a model whose size the provider's `/models` does not report (Ollama, LiteLLM, vLLM), 128,000 by default. Set it to your smallest such model's context, or long conversations on it end in a provider error instead of being trimmed. Compose reads it from `.env`.
+
+## Exposing only the chat
+
+Set `DASHBOARD_ENABLED=false` on a deployment to serve only the chat (with sign-in, `/v1` and MCP): every dashboard page and its API answer 404, and `/` goes to `/chat`. Run it next to a normal deployment against the same database, for example the chat on the internet and the dashboard on a private network. Turn the scheduler off on one of them with `SCHEDULER_ENABLED=false` if you want it to run in one place.
+
+The chat keeps a turn running after the person closes the page, in the process that started it. With several replicas, sticky sessions keep **Stop** working and one turn at a time per chat; and a restart drops the turns in flight without recording them, as it does any request.
+
+## Sign-in
+
+agentlathe signs people in through an OpenID Connect identity provider: Google, Microsoft Entra ID, Okta, Keycloak, Authentik, or any other that publishes `/.well-known/openid-configuration`. It stores no passwords and keeps no tokens from the provider.
+
+1. **Register agentlathe as an app at your provider** (a "web application" OAuth client), with the redirect URI `<APP_URL>/api/auth/callback/oidc`, for example `https://agents.example.com/api/auth/callback/oidc`. Ask for the `openid`, `email` and `profile` scopes.
+2. **Set the environment** (in `.env` for compose, which forwards it):
+   - `APP_URL` — the URL people open, `https://` in production. Sign-in redirects back to it and session cookies are set for it, so it must match exactly.
+   - `AUTH_SECRET` — a random string that signs session cookies (`openssl rand -base64 32`). Changing it signs everyone out.
+   - `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` — from step 1. `OIDC_PROVIDER_NAME` names the sign-in button.
+   - `ADMIN_EMAIL` — the address that signs in as admin.
+   - `AUTH_ALLOWED_DOMAINS` (optional) — comma-separated email domains allowed to create an account; anyone else is refused instead of waiting.
+3. **Sign in as `ADMIN_EMAIL`**, then approve everyone else on **Users**. A new account starts as **pending** and sees nothing until an admin gives it a role:
+
+| Role | Can |
+|---|---|
+| `admin` | Everything: users, settings, MCP servers (they hold credentials), and adding, changing or test-running a skill's script. |
+| `editor` | Everything else in the dashboard: agents, tools, skills, knowledge, memory, schedules, runs, metrics, criteria. |
+| `user` | The chat only: the agents published for everyone or for one of their groups. |
+
+The provider must mark the admin's email as verified (`email_verified`), or that account starts as pending like any other: some providers let anyone type any address. `ADMIN_EMAIL` is also the way back in: that account is made an active admin again every time it signs in. Changing someone's role or turning their account off signs them out.
+
+**Google.** In the Google Cloud console, open *APIs & Services → Credentials*, create an *OAuth client ID* of type *Web application* and add the redirect URI above. Configure the consent screen as *Internal* if you use Google Workspace, so only your organization can sign in. Then:
+
+```bash
+OIDC_ISSUER=https://accounts.google.com
+OIDC_CLIENT_ID=<client id>.apps.googleusercontent.com
+OIDC_CLIENT_SECRET=<client secret>
+OIDC_PROVIDER_NAME=Google
+```
+
+With an *External* consent screen any Google account can create a pending account; set `AUTH_ALLOWED_DOMAINS` to keep the list to your domains.
 
 ## The scheduler
 
@@ -101,10 +144,27 @@ Uploaded documents are indexed by the app itself: extracted, split and embedded 
 - **Processing outside the upload needs the scheduler.** A document is processed right after its upload. Retries (up to three attempts, two minutes apart), documents interrupted by a restart and the re-embedding after a model change are picked up by the scheduler tick, or by the next upload or retry, which processes whatever is due; with `SCHEDULER_ENABLED=false` on every process, they wait for one of those. On `SIGTERM` with the scheduler on and `NEXT_MANUAL_SIG_HANDLE` set (the image sets it), the process gives back the documents it was indexing without spending an attempt; otherwise another process takes them over after 10 minutes.
 - **Uploads are up to 20 MiB.** A proxy in front of the app must accept request bodies a little larger than that, for the multipart overhead: `client_max_body_size 25m` in nginx, whose default is 1 MB.
 
+## Attachment storage
+
+Files attached in the chat, the Playground and `/v1` are stored in Postgres by default, once per content. To keep them in an S3-compatible bucket instead (AWS S3, Cloudflare R2, Garage, SeaweedFS), create the bucket and set in `.env`:
+
+```bash
+S3_BUCKET=agentlathe-attachments
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+S3_REGION=eu-west-1                  # default us-east-1; R2 uses auto
+S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com  # omit for AWS S3; any other store needs it
+```
+
+- With `S3_ENDPOINT`, objects are addressed path-style (`<endpoint>/<bucket>/<key>`); without it, at AWS (`https://<bucket>.s3.<region>.amazonaws.com`). The key needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on `attachments/*`.
+- Files stored before you set it stay in Postgres and are still served; new ones go to the bucket. Do not unset it while the bucket holds files: they become unreadable, and agentlathe stops deleting them.
+- agentlathe deletes an object when nothing refers to its file any more, so no lifecycle rule is needed, and one that expires objects would break chats.
+- An upload fails while the bucket is unreachable.
+
 ## Binding and CSRF
 
-agentlathe is **single-tenant and has no authentication or authorization layer**. This is a deliberate scope decision, not an oversight. `docker-compose.yml` binds the app to `127.0.0.1` only (`127.0.0.1:3000:3000`), so it is not reachable from outside the host by default. Running via `pnpm dev` does **not** have this restriction — Next's dev server listens on all interfaces unless you pass a hostname yourself, e.g. `next dev -H 127.0.0.1`.
+The dashboard requires [sign-in](#sign-in); `/v1` and MCP require an API key. `docker-compose.yml` binds the app to `127.0.0.1` only (`127.0.0.1:3000:3000`), so it is not reachable from outside the host by default. Running via `pnpm dev` does **not** have this restriction — Next's dev server listens on all interfaces unless you pass a hostname yourself, e.g. `next dev -H 127.0.0.1`.
 
-**If you expose this beyond localhost, you are responsible for putting your own reverse proxy and/or authentication in front of it.** Do not bind agentlathe directly to a public interface without one.
+**If you expose this beyond localhost, put a reverse proxy with TLS in front of it**, as described under [Production deployment](#production-deployment).
 
 Mutating requests do go through a CSRF check (`apps/web/proxy.ts`): browser-initiated cross-site requests are rejected via `Sec-Fetch-Site`/`Origin`, and the `Host` header must be on the allowlist (`localhost:3000`, `127.0.0.1:3000`, or the host of `APP_URL`). Set `APP_URL` when serving on any other host **or port** — including the easy-to-miss case where port 3000 is busy and `next dev` silently moves to 3001: the dashboard loads fine, and every POST is rejected with 403 until `APP_URL=http://localhost:3001` is set. Non-browser clients (curl, OpenAI SDKs, MCP clients) are unaffected.

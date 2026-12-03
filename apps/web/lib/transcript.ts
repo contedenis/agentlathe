@@ -137,7 +137,32 @@ function partsOf(content: unknown, outputs: Map<string, unknown>) {
     if (!isRecord(item)) continue;
     if (item.type === "text" && typeof item.text === "string")
       parts.push(textPart(item.text));
+    else if (item.type === "reasoning" && typeof item.text === "string")
+      parts.push({ type: "reasoning", text: item.text } as MessagePart);
     else if (item.type === "tool-call") parts.push(toolPart(item, outputs));
+    else if (
+      item.type === "image_url" &&
+      isRecord(item.image_url) &&
+      typeof item.image_url.url === "string"
+    )
+      parts.push({
+        type: "file",
+        mediaType: "image/*",
+        url: item.image_url.url,
+      });
+    else if (
+      item.type === "file" &&
+      isRecord(item.file) &&
+      typeof item.file.file_data === "string"
+    )
+      parts.push({
+        type: "file",
+        mediaType: "application/octet-stream",
+        url: item.file.file_data,
+        ...(typeof item.file.filename === "string" && {
+          filename: item.file.filename,
+        }),
+      });
   }
   return parts;
 }

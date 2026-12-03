@@ -7,25 +7,34 @@ import {
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "@agentlathe/runner/chat-ui";
 import { useChat } from "@ai-sdk/react";
-import {
-  PlusIcon,
-  RotateCcwIcon,
-  SendIcon,
-  SquareIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { PlusIcon, RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
 import Link from "next/link";
-import type { KeyboardEvent } from "react";
 import { useRef, useState } from "react";
+import { AgentAvatar } from "@/components/agent-avatar";
+import { Composer } from "@/components/ai-elements/composer";
 import {
   Conversation,
   ConversationContent,
   ConversationEmptyState,
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
-import { Message, MessageContent } from "@/components/ai-elements/message";
+import {
+  CopyMessageButton,
+  Message,
+  MessageActions,
+  MessageContent,
+  messageText,
+  ThinkingIndicator,
+} from "@/components/ai-elements/message";
+import { Reasoning } from "@/components/ai-elements/reasoning";
 import { Response } from "@/components/ai-elements/response";
 import { toolPreview } from "@/components/ai-elements/tool";
+import {
+  AttachButton,
+  AttachmentView,
+  type ChatAttachment,
+  PendingAttachments,
+} from "@/components/chat/chat-attachments";
 import { FixDraftChip } from "@/components/fix-draft-chip";
 import { FixDraftDialog } from "@/components/fix-draft-dialog";
 import { ToolCallDisplay, toolNameOf } from "@/components/tool-call-display";
@@ -37,7 +46,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import type { FixDraft } from "@/lib/fix-drafts";
 
 type PendingApproval = {
@@ -90,27 +98,21 @@ function runIdOf(parts: { type: string }[]): string | undefined {
   return undefined;
 }
 
-function ThinkingIndicator() {
-  return (
-    <div className="flex items-center gap-2 px-1 text-[13px] text-muted-foreground">
-      <span className="flex gap-1">
-        <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.3s]" />
-        <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.15s]" />
-        <span className="size-1.5 animate-bounce rounded-full bg-current" />
-      </span>
-      Thinking…
-    </div>
-  );
-}
-
 export function AgentPlayground({
   agentId,
+  agentName,
+  agentSlug,
   showMemoryKey = false,
+  acceptsImages = true,
 }: {
   agentId: string;
+  agentName: string;
+  agentSlug: string;
   showMemoryKey?: boolean;
+  acceptsImages?: boolean;
 }) {
   const [input, setInput] = useState("");
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [annotate, setAnnotate] = useState<{
     runId: string;
     target: AnnotateTarget;
@@ -175,20 +177,21 @@ export function AgentPlayground({
 
   function handleSend() {
     const text = input.trim();
-    if (!text) return;
-    sendMessage({ text });
+    if (!text && attachments.length === 0) return;
+    const files = attachments.map((attachment) => ({
+      type: "file" as const,
+      url: attachment.url,
+      mediaType: attachment.mediaType,
+      filename: attachment.filename,
+    }));
+    sendMessage(text ? { text, files } : { files });
     setInput("");
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      handleSend();
-    }
+    setAttachments([]);
   }
 
   function handleNewConversation() {
     setMessages([]);
+    setAttachments([]);
     clearError();
     setNotes([]);
     threadIdRef.current = undefined;
@@ -198,74 +201,90 @@ export function AgentPlayground({
     addToolApprovalResponse({ id: approvalId, approved });
   }
 
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-3 rounded-xl border bg-card p-3">
-      {pendingApprovals.length > 0 && (
-        <div className="flex flex-col gap-2" aria-live="polite">
-          {pendingApprovals.map((approval) => (
-            <ApprovalBanner
-              key={approval.id}
-              approval={approval}
-              onApprove={handleApprove}
-            />
-          ))}
-        </div>
-      )}
+  const avatar = <AgentAvatar name={agentName} seed={agentSlug} />;
+  const lastId = messages.at(-1)?.id;
 
+  return (
+    <div className="flex h-full min-h-0 flex-col rounded-xl border bg-card">
       <Conversation>
-        <ConversationContent>
+        <ConversationContent className="mx-auto w-full max-w-3xl gap-7 px-4 py-5">
           {messages.length === 0 && (
-            <ConversationEmptyState description="Write a message to start chatting with the agent." />
+            <ConversationEmptyState
+              icon={<AgentAvatar name={agentName} seed={agentSlug} size="lg" />}
+              title={agentName}
+              description="Write a message to try the agent. Each turn is a run you can open and annotate."
+            />
           )}
           {messages.map((message) => {
             const runId = runIdOf(message.parts);
             const messageNotes = notes.filter(
               (note) => note.draft.messageId === message.id,
             );
+            const text = messageText(message);
             return (
-              <div key={message.id} className="flex flex-col gap-1.5">
-                <Message from={message.role}>
-                  <MessageContent>
-                    {message.parts.map((part, index) =>
-                      part.type === "text" ? (
-                        <Response key={`${message.id}-${index}`}>
-                          {part.text}
-                        </Response>
-                      ) : (
-                        <ToolCallDisplay
-                          key={
-                            isToolUIPart(part)
-                              ? part.toolCallId
-                              : `${message.id}-${index}`
+              <Message
+                key={message.id}
+                from={message.role}
+                avatar={message.role === "assistant" ? avatar : undefined}
+              >
+                <MessageContent>
+                  {message.parts.map((part, index) =>
+                    part.type === "text" ? (
+                      <Response key={`${message.id}-${index}`}>
+                        {part.text}
+                      </Response>
+                    ) : part.type === "file" ? (
+                      <AttachmentView
+                        key={`${message.id}-${index}`}
+                        url={part.url}
+                        filename={part.filename}
+                        mediaType={part.mediaType}
+                      />
+                    ) : part.type === "reasoning" ? (
+                      <Reasoning
+                        key={`${message.id}-${index}`}
+                        text={part.text}
+                        streaming={part.state === "streaming"}
+                      />
+                    ) : (
+                      <ToolCallDisplay
+                        key={
+                          isToolUIPart(part)
+                            ? part.toolCallId
+                            : `${message.id}-${index}`
+                        }
+                        part={part}
+                      />
+                    ),
+                  )}
+                </MessageContent>
+                {(text || runId) && (
+                  <MessageActions persistent={message.id === lastId}>
+                    {text && <CopyMessageButton text={text} />}
+                    {runId && (
+                      <>
+                        <AnnotateButton
+                          label="Turn"
+                          onClick={() =>
+                            setAnnotate({
+                              runId,
+                              target: {
+                                messageId: message.id,
+                                anchor: { type: "turn" },
+                                label: "Assistant turn",
+                              },
+                            })
                           }
-                          part={part}
                         />
-                      ),
+                        <Link
+                          href={`/runs/${runId}`}
+                          className="ml-1 text-[11.5px] text-muted-foreground hover:text-primary hover:underline"
+                        >
+                          Open run
+                        </Link>
+                      </>
                     )}
-                  </MessageContent>
-                </Message>
-                {runId && (
-                  <div className="flex items-center gap-2">
-                    <AnnotateButton
-                      label="Turn"
-                      onClick={() =>
-                        setAnnotate({
-                          runId,
-                          target: {
-                            messageId: message.id,
-                            anchor: { type: "turn" },
-                            label: "Assistant turn",
-                          },
-                        })
-                      }
-                    />
-                    <Link
-                      href={`/runs/${runId}`}
-                      className="text-[11px] text-muted-foreground hover:text-primary hover:underline"
-                    >
-                      Open run
-                    </Link>
-                  </div>
+                  </MessageActions>
                 )}
                 {messageNotes.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
@@ -278,22 +297,37 @@ export function AgentPlayground({
                     ))}
                   </div>
                 )}
-              </div>
+              </Message>
             );
           })}
-          {status === "submitted" && <ThinkingIndicator />}
+          {status === "submitted" && (
+            <ThinkingIndicator
+              avatar={avatar}
+              label={`${agentName} is thinking…`}
+            />
+          )}
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
 
-      {error && (
-        <Alert variant="destructive">
-          <AlertTitle>Error</AlertTitle>
-          <AlertDescription>{error.message}</AlertDescription>
-        </Alert>
-      )}
-
-      <div className="flex flex-col gap-2">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pb-3">
+        {pendingApprovals.length > 0 && (
+          <div className="flex flex-col gap-2" aria-live="polite">
+            {pendingApprovals.map((approval) => (
+              <ApprovalBanner
+                key={approval.id}
+                approval={approval}
+                onApprove={handleApprove}
+              />
+            ))}
+          </div>
+        )}
+        {error && (
+          <Alert variant="destructive">
+            <AlertTitle>Error</AlertTitle>
+            <AlertDescription>{error.message}</AlertDescription>
+          </Alert>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           {canRegenerate && (
             <Button
@@ -358,36 +392,37 @@ export function AgentPlayground({
             )}
           </div>
         </div>
-        <div className="flex gap-2">
-          <Textarea
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Write a message (Enter sends, Shift+Enter adds a line break)"
-            className="max-h-[200px] min-h-[56px] flex-1 resize-none"
-          />
-          {isBusy ? (
-            <Button
-              onClick={() => stop()}
-              size="icon"
-              variant="outline"
-              className="size-14 shrink-0"
-              aria-label="Stop"
-            >
-              <SquareIcon />
-            </Button>
-          ) : (
-            <Button
-              onClick={handleSend}
-              disabled={input.trim() === ""}
-              size="icon"
-              className="size-14 shrink-0"
-              aria-label="Send"
-            >
-              <SendIcon />
-            </Button>
-          )}
-        </div>
+        <Composer
+          value={input}
+          onChange={setInput}
+          onSubmit={handleSend}
+          onStop={() => stop()}
+          busy={isBusy}
+          canSubmit={!isBusy && (input.trim() !== "" || attachments.length > 0)}
+          placeholder={`Message ${agentName}`}
+          attachments={
+            <PendingAttachments
+              attachments={attachments}
+              onRemove={(id) =>
+                setAttachments((current) =>
+                  current.filter((attachment) => attachment.id !== id),
+                )
+              }
+            />
+          }
+          tools={
+            <AttachButton
+              uploadUrl="/api/attachments"
+              fields={{ agentId }}
+              acceptsImages={acceptsImages}
+              attached={attachments.length}
+              disabled={isBusy}
+              onAttached={(attachment) =>
+                setAttachments((current) => [...current, attachment])
+              }
+            />
+          }
+        />
       </div>
 
       <FixDraftDialog

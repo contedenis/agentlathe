@@ -1,5 +1,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
+  bigserial,
   boolean,
   check,
   customType,
@@ -19,11 +21,14 @@ import {
 import {
   AGENT_RUN_CALL_KINDS,
   AGENT_RUN_SOURCES,
+  API_KEY_KINDS,
+  CHAT_ACCESS,
   DEFAULT_AGENT_RUN_TTL_DAYS,
   DEFAULT_CRITERION_FAIL_BELOW,
   DEFAULT_CRITERION_PASS_ABOVE,
   DEFAULT_JUDGE_MODEL,
   DEFAULT_MEMORY_CHAR_LIMIT,
+  DEFAULT_TRACK_CHAT_RUNS,
   DEFAULT_TRACK_DASHBOARD_RUNS,
   DEFAULT_TRACK_MCP_RUNS,
   DEFAULT_TRACK_SCHEDULE_RUNS,
@@ -45,9 +50,11 @@ import {
   REVIEWED_VERDICTS,
   RUN_EVALUATION_SKIP_REASONS,
   RUN_EVALUATION_STATUSES,
+  RUN_FEEDBACK_RATINGS,
   type RunWarning,
   SCHEDULE_FREQUENCIES,
   SCHEDULE_OCCURRENCE_STATUSES,
+  USER_ROLES,
 } from "./constants";
 
 export * from "./constants";
@@ -56,24 +63,35 @@ function sqlInList(values: readonly string[]) {
   return sql.raw(values.map((value) => `'${value}'`).join(","));
 }
 
-export const agents = pgTable("agents", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull().unique(),
-  slug: text("slug").notNull().unique(),
-  description: text("description"),
-  model: text("model").notNull(),
-  systemPrompt: text("system_prompt"),
-  maxSteps: integer("max_steps").notNull().default(20),
-  isActive: boolean("is_active").notNull().default(true),
-  recordTraffic: boolean("record_traffic").notNull().default(false),
-  autoEvaluate: boolean("auto_evaluate").notNull().default(true),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const agents = pgTable(
+  "agents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull().unique(),
+    slug: text("slug").notNull().unique(),
+    description: text("description"),
+    model: text("model").notNull(),
+    systemPrompt: text("system_prompt"),
+    maxSteps: integer("max_steps").notNull().default(20),
+    isActive: boolean("is_active").notNull().default(true),
+    recordTraffic: boolean("record_traffic").notNull().default(false),
+    autoEvaluate: boolean("auto_evaluate").notNull().default(true),
+    chatAccess: text("chat_access").notNull().default("none"),
+    showReasoning: boolean("show_reasoning").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "agents_chat_access_check",
+      sql`${table.chatAccess} in (${sqlInList(CHAT_ACCESS)})`,
+    ),
+  ],
+);
 
 export const skills = pgTable("skills", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -209,6 +227,12 @@ export const agentRuns = pgTable(
     scheduleId: uuid("schedule_id").references(() => schedules.id, {
       onDelete: "set null",
     }),
+    userId: uuid("user_id").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    apiKeyId: uuid("api_key_id").references((): AnyPgColumn => apiKeys.id, {
+      onDelete: "set null",
+    }),
     source: text("source").notNull(),
     threadId: text("thread_id"),
     subjectId: text("subject_id"),
@@ -237,6 +261,8 @@ export const agentRuns = pgTable(
     index("agent_runs_subject_id_idx").on(table.subjectId),
     index("agent_runs_agent_version_id_idx").on(table.agentVersionId),
     index("agent_runs_schedule_id_idx").on(table.scheduleId),
+    index("agent_runs_user_id_idx").on(table.userId),
+    index("agent_runs_api_key_id_idx").on(table.apiKeyId),
     check(
       "agent_runs_source_check",
       sql`${table.source} in (${sqlInList(AGENT_RUN_SOURCES)})`,
@@ -261,6 +287,9 @@ export const settings = pgTable(
     trackScheduleRuns: boolean("track_schedule_runs")
       .notNull()
       .default(DEFAULT_TRACK_SCHEDULE_RUNS),
+    trackChatRuns: boolean("track_chat_runs")
+      .notNull()
+      .default(DEFAULT_TRACK_CHAT_RUNS),
     schedulerHeartbeatAt: timestamp("scheduler_heartbeat_at", {
       withTimezone: true,
     }),
@@ -356,6 +385,37 @@ export const runTranscripts = pgTable(
       .defaultNow(),
   },
   (table) => [index("run_transcripts_created_at_idx").on(table.createdAt)],
+);
+
+export const runFeedback = pgTable(
+  "run_feedback",
+  {
+    runId: uuid("run_id")
+      .primaryKey()
+      .references(() => agentRuns.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    rating: text("rating").notNull(),
+    comment: text("comment"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedByUserId: uuid("reviewed_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+  },
+  (table) => [
+    index("run_feedback_user_id_idx").on(table.userId),
+    check(
+      "run_feedback_rating_check",
+      sql`${table.rating} in (${sqlInList(RUN_FEEDBACK_RATINGS)})`,
+    ),
+  ],
 );
 
 export const fixDrafts = pgTable(
@@ -847,6 +907,331 @@ export const agentKnowledge = pgTable(
       "agent_knowledge_mode_check",
       sql`${table.mode} in (${sqlInList(KNOWLEDGE_MODES)})`,
     ),
+  ],
+);
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    image: text("image"),
+    role: text("role").notNull().default("pending"),
+    disabled: boolean("disabled").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check("users_role_check", sql`${table.role} in (${sqlInList(USER_ROLES)})`),
+  ],
+);
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    token: text("token").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("sessions_user_id_idx").on(table.userId)],
+);
+
+export const accounts = pgTable(
+  "accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    providerId: text("provider_id").notNull(),
+    accountId: text("account_id").notNull(),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", {
+      withTimezone: true,
+    }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", {
+      withTimezone: true,
+    }),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("accounts_user_id_idx").on(table.userId),
+    unique("accounts_provider_account_unique").on(
+      table.providerId,
+      table.accountId,
+    ),
+  ],
+);
+
+export const verifications = pgTable(
+  "verifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("verifications_identifier_idx").on(table.identifier)],
+);
+
+export const userGroups = pgTable("user_groups", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const userGroupMembers = pgTable(
+  "user_group_members",
+  {
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => userGroups.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.groupId, table.userId] }),
+    index("user_group_members_user_id_idx").on(table.userId),
+  ],
+);
+
+export const agentChatGroups = pgTable(
+  "agent_chat_groups",
+  {
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => userGroups.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.agentId, table.groupId] }),
+    index("agent_chat_groups_group_id_idx").on(table.groupId),
+  ],
+);
+
+export const chatFolders = pgTable(
+  "chat_folders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("chat_folders_user_id_idx").on(table.userId)],
+);
+
+export const chats = pgTable(
+  "chats",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id").references(() => agents.id, {
+      onDelete: "set null",
+    }),
+    folderId: uuid("folder_id").references(() => chatFolders.id, {
+      onDelete: "set null",
+    }),
+    title: text("title").notNull().default("New chat"),
+    pinned: boolean("pinned").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("chats_user_id_updated_at_idx").on(table.userId, table.updatedAt),
+    index("chats_agent_id_idx").on(table.agentId),
+    index("chats_folder_id_idx").on(table.folderId),
+  ],
+);
+
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    chatId: uuid("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    seq: bigserial("seq", { mode: "number" }).notNull(),
+    role: text("role").notNull(),
+    parts: jsonb("parts").$type<unknown[]>().notNull(),
+    runId: uuid("run_id").references(() => agentRuns.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.chatId, table.id] }),
+    index("chat_messages_chat_id_seq_idx").on(table.chatId, table.seq),
+    index("chat_messages_run_id_idx").on(table.runId),
+    check(
+      "chat_messages_role_check",
+      sql`${table.role} in ('user','assistant','system')`,
+    ),
+  ],
+);
+
+export const attachmentBlobs = pgTable(
+  "attachment_blobs",
+  {
+    sha256: text("sha256").primaryKey(),
+    mediaType: text("media_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    bytes: bytea("bytes"),
+    storageKey: text("storage_key"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("attachment_blobs_last_used_at_idx").on(table.lastUsedAt),
+    check(
+      "attachment_blobs_stored_check",
+      sql`(${table.bytes} is null) <> (${table.storageKey} is null)`,
+    ),
+  ],
+);
+
+export const runAttachments = pgTable(
+  "run_attachments",
+  {
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => runTranscripts.runId, { onDelete: "cascade" }),
+    sha256: text("sha256")
+      .notNull()
+      .references(() => attachmentBlobs.sha256, { onDelete: "restrict" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.runId, table.sha256] }),
+    index("run_attachments_sha256_idx").on(table.sha256),
+  ],
+);
+
+export const chatAttachments = pgTable(
+  "chat_attachments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    chatId: uuid("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    sha256: text("sha256")
+      .notNull()
+      .references(() => attachmentBlobs.sha256, { onDelete: "restrict" }),
+    filename: text("filename").notNull(),
+    mediaType: text("media_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("chat_attachments_chat_id_idx").on(table.chatId),
+    index("chat_attachments_sha256_idx").on(table.sha256),
+  ],
+);
+
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    kind: text("kind").notNull(),
+    ownerUserId: uuid("owner_user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    tokenHash: text("token_hash").notNull().unique(),
+    tokenPrefix: text("token_prefix").notNull(),
+    allAgents: boolean("all_agents").notNull().default(false),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("api_keys_owner_user_id_idx").on(table.ownerUserId),
+    check(
+      "api_keys_kind_check",
+      sql`${table.kind} in (${sqlInList(API_KEY_KINDS)})`,
+    ),
+    check(
+      "api_keys_owner_check",
+      sql`(${table.kind} = 'personal') = (${table.ownerUserId} is not null)`,
+    ),
+    check(
+      "api_keys_service_scope_check",
+      sql`${table.kind} = 'personal' or not ${table.allAgents}`,
+    ),
+  ],
+);
+
+export const apiKeyAgents = pgTable(
+  "api_key_agents",
+  {
+    apiKeyId: uuid("api_key_id")
+      .notNull()
+      .references(() => apiKeys.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.apiKeyId, table.agentId] }),
+    index("api_key_agents_agent_id_idx").on(table.agentId),
   ],
 );
 

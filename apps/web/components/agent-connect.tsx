@@ -2,6 +2,7 @@
 
 import { agentAskToolName } from "@agentlathe/db/naming";
 import { CheckIcon, CopyIcon } from "lucide-react";
+import Link from "next/link";
 import { type ReactNode, useEffect, useState } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
@@ -102,6 +103,7 @@ export function AgentConnect({ slug }: { slug: string }) {
       id: "curl",
       label: "curl",
       code: `curl ${baseUrl}/chat/completions \\
+  -H "Authorization: Bearer $AGENTLATHE_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
     "model": "${slug}",
@@ -111,9 +113,10 @@ export function AgentConnect({ slug }: { slug: string }) {
     {
       id: "python",
       label: "Python",
-      code: `from openai import OpenAI
+      code: `import os
+from openai import OpenAI
 
-client = OpenAI(base_url="${baseUrl}", api_key="unused")
+client = OpenAI(base_url="${baseUrl}", api_key=os.environ["AGENTLATHE_API_KEY"])
 reply = client.chat.completions.create(
     model="${slug}",
     messages=[{"role": "user", "content": "hi"}],
@@ -127,7 +130,7 @@ print(reply.choices[0].message.content)`,
 
 const client = new OpenAI({
   baseURL: "${baseUrl}",
-  apiKey: "unused",
+  apiKey: process.env.AGENTLATHE_API_KEY,
 });
 const reply = await client.chat.completions.create({
   model: "${slug}",
@@ -181,9 +184,9 @@ console.log(reply.choices[0].message.content);`,
             The client sends the whole conversation on every call. Optional
             headers: <span className="font-mono">x-thread-id</span> groups calls
             into a thread, <span className="font-mono">x-subject-id</span> says
-            who the run is for, <span className="font-mono">x-memory-key</span>{" "}
-            selects a custom-key memory. Tools that need approval are denied
-            here.
+            who the run is for (service keys only),{" "}
+            <span className="font-mono">x-memory-key</span> selects a custom-key
+            memory. Tools that need approval are denied here.
           </p>
         </Panel>
 
@@ -202,7 +205,8 @@ console.log(reply.choices[0].message.content);`,
   "mcpServers": {
     "${slug}": {
       "type": "http",
-      "url": "${mcpUrl}"
+      "url": "${mcpUrl}",
+      "headers": { "Authorization": "Bearer <your API key>" }
     }
   }
 }`}
@@ -218,9 +222,14 @@ console.log(reply.choices[0].message.content);`,
         </Panel>
       </div>
       <p className="text-[12.5px] text-muted-foreground">
-        Neither endpoint asks for a key: the instance has no authentication of
-        its own. Put it behind your reverse proxy before exposing it beyond this
-        machine.
+        Both endpoints need an API key, sent as{" "}
+        <span className="font-mono">Authorization: Bearer</span>. Create one
+        under{" "}
+        <Link href="/api-keys" className="text-foreground hover:underline">
+          API keys
+        </Link>
+        : a personal key acts as you, a service key acts for the subject each
+        request names in <span className="font-mono">x-subject-id</span>.
       </p>
     </div>
   );

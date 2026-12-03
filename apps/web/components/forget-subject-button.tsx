@@ -79,6 +79,12 @@ export function ForgetSubjectButton({
               without the subject.
             </li>
           )}
+          {footprint.chats > 0 && (
+            <li>
+              {plural(footprint.chats, "chat", "chats")} of the person with this
+              account, and all their messages.
+            </li>
+          )}
           {footprint.schedules.length > 0 && (
             <li>
               {plural(

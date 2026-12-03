@@ -4,6 +4,7 @@ import {
   buildAuth,
   estimateTokens,
   getContextLimit,
+  getInputModalities,
 } from "./helpers";
 
 describe("buildAuth", () => {
@@ -132,6 +133,31 @@ describe("getContextLimit", () => {
     await expect(getContextLimit("anthropic/claude-opus-4.8")).resolves.toBe(
       200_000,
     );
+  });
+
+  it("reads the input modalities a model declares, and null when it declares none", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        okResponse({
+          data: [
+            {
+              id: "vision/model",
+              context_length: 100_000,
+              architecture: { input_modalities: ["text", "image", 7] },
+            },
+            { id: "plain/model", context_length: 100_000 },
+          ],
+        }),
+      ),
+    );
+
+    await expect(getInputModalities("vision/model")).resolves.toEqual([
+      "text",
+      "image",
+    ]);
+    await expect(getInputModalities("plain/model")).resolves.toBeNull();
+    await expect(getInputModalities("missing/model")).resolves.toBeNull();
   });
 
   it("falls back to 128_000 for a model absent from the catalog", async () => {

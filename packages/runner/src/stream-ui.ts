@@ -1,4 +1,5 @@
 import {
+  consumeStream,
   createAgentUIStream,
   createUIMessageStream,
   createUIMessageStreamResponse,
@@ -12,9 +13,109 @@ import type { AgentRow } from "./loaders";
 import { type AgentRunStats, deniedApprovalCalls } from "./recording";
 import { buildAgentRuntime } from "./runtime";
 
-export type AgentUIMessage = UIMessage<unknown, { run: { runId: string } }>;
+export type ToolActivity = { kind: string; name?: string };
+
+export type ToolActivityState = "running" | "done" | "error" | "denied";
+
+export type AgentUIMessage = UIMessage<
+  unknown,
+  {
+    run: { runId: string };
+    activity: ToolActivity & { state: ToolActivityState };
+  }
+>;
 
 type AgentUIMessageChunk = InferUIMessageChunk<AgentUIMessage>;
+
+const TOOL_FAILED = "The tool did not work.";
+
+function hideWorkingMaterial(
+  gated: Set<string>,
+  describe: (toolName: string, input: unknown) => ToolActivity,
+  showReasoning: boolean,
+): TransformStream<AgentUIMessageChunk, AgentUIMessageChunk> {
+  const calls = new Map<
+    string,
+    { toolName: string; gated: boolean; activity?: ToolActivity }
+  >();
+  const callOf = (toolCallId: string, toolName?: string) => {
+    let call = calls.get(toolCallId);
+    if (!call && toolName) {
+      call = { toolName, gated: gated.has(toolName) };
+      calls.set(toolCallId, call);
+    }
+    return call;
+  };
+  const activity = (
+    id: string,
+    value: ToolActivity,
+    state: ToolActivityState,
+  ): AgentUIMessageChunk => ({
+    type: "data-activity",
+    id,
+    data: { ...value, state },
+  });
+  return new TransformStream({
+    transform(chunk, controller) {
+      switch (chunk.type) {
+        case "tool-input-start":
+        case "tool-input-available":
+        case "tool-input-error": {
+          const call = callOf(chunk.toolCallId, chunk.toolName);
+          if (call?.gated) {
+            controller.enqueue({
+              ...chunk,
+              title: describe(chunk.toolName, undefined).name ?? chunk.title,
+            });
+            return;
+          }
+          if (chunk.type === "tool-input-start" || !call) return;
+          call.activity = describe(chunk.toolName, chunk.input);
+          controller.enqueue(
+            activity(
+              chunk.toolCallId,
+              call.activity,
+              chunk.type === "tool-input-error" ? "error" : "running",
+            ),
+          );
+          return;
+        }
+        case "tool-input-delta":
+          if (calls.get(chunk.toolCallId)?.gated) controller.enqueue(chunk);
+          return;
+        case "tool-output-available":
+        case "tool-output-error": {
+          const call = calls.get(chunk.toolCallId);
+          if (call && !call.gated) {
+            if (chunk.type === "tool-output-available" && chunk.preliminary)
+              return;
+            controller.enqueue(
+              activity(
+                chunk.toolCallId,
+                call.activity ?? describe(call.toolName, undefined),
+                chunk.type === "tool-output-error" ? "error" : "done",
+              ),
+            );
+            return;
+          }
+          if (chunk.type === "tool-output-error")
+            controller.enqueue({ ...chunk, errorText: TOOL_FAILED });
+          else if (!chunk.preliminary)
+            controller.enqueue({ ...chunk, output: null });
+          return;
+        }
+        case "reasoning-start":
+        case "reasoning-delta":
+        case "reasoning-end":
+        case "reasoning-file":
+          if (showReasoning) controller.enqueue(chunk);
+          return;
+        default:
+          controller.enqueue(chunk);
+      }
+    },
+  });
+}
 
 export async function streamAgentForUI(
   agent: AgentRow,
@@ -31,14 +132,28 @@ export async function streamAgentForUI(
       error?: unknown;
     }) => Promise<string | null>;
     run?: RunContext;
+    keepRunningAfterDisconnect?: boolean;
+    prepareMessages?: (messages: UIMessage[]) => Promise<UIMessage[]>;
+    toolActivity?: (toolName: string, input: unknown) => ToolActivity;
+    showReasoning?: boolean;
   } = {},
 ): Promise<Response> {
-  const { onTranscript, abortSignal, onRunEnd, run } = options;
+  const {
+    onTranscript,
+    abortSignal,
+    onRunEnd,
+    run,
+    keepRunningAfterDisconnect = false,
+    prepareMessages,
+    toolActivity,
+    showReasoning = false,
+  } = options;
   const {
     agent: runtime,
     cleanup,
     stats,
     toolKinds,
+    approvalToolNames,
   } = await buildAgentRuntime(agent, {
     buildApproval: buildDashboardToolApproval,
     run,
@@ -61,7 +176,7 @@ export async function streamAgentForUI(
 
     const agentStream = await createAgentUIStream({
       agent: runtime,
-      uiMessages: messages,
+      uiMessages: prepareMessages ? await prepareMessages(messages) : messages,
       abortSignal: abortSignal
         ? AbortSignal.any([abortSignal, timeout])
         : timeout,
@@ -118,7 +233,18 @@ export async function streamAgentForUI(
 
     const stream = createUIMessageStream<AgentUIMessage>({
       execute: async ({ writer }) => {
-        writer.merge(agentStream as ReadableStream<AgentUIMessageChunk>);
+        const chunks = agentStream as ReadableStream<AgentUIMessageChunk>;
+        writer.merge(
+          toolActivity
+            ? chunks.pipeThrough(
+                hideWorkingMaterial(
+                  approvalToolNames,
+                  toolActivity,
+                  showReasoning,
+                ),
+              )
+            : chunks,
+        );
         const id = await runId;
         if (id) writer.write({ type: "data-run", data: { runId: id } });
         if (timeout.aborted)
@@ -130,7 +256,12 @@ export async function streamAgentForUI(
       onError: () => "An error occurred.",
     });
 
-    return createUIMessageStreamResponse({ stream });
+    return createUIMessageStreamResponse({
+      stream,
+      consumeSseStream: keepRunningAfterDisconnect
+        ? ({ stream: copy }) => consumeStream({ stream: copy })
+        : undefined,
+    });
   } catch (err) {
     // Everything above is setup before the stream — and its onEnd/onError — exists, so a
     // throw here would leave the MCP clients from buildAgentRuntime open.

@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { isMain } from "./cli-entry";
 import { db } from "./client";
 import { DEFAULT_JUDGE_MODEL, DEFAULT_TRANSCRIPT_TTL_DAYS } from "./constants";
@@ -22,9 +22,11 @@ import {
   fixDrafts,
   mcpServers,
   runEvaluations,
+  runFeedback,
   runTranscripts,
   skills,
   tools,
+  users,
 } from "./schema";
 
 const DAYS = Number(process.env.SEED_RUN_DAYS ?? 30);
@@ -34,6 +36,16 @@ const SUBJECTS = ["customer-123", "customer-456", "customer-789"];
 
 const FAIL_RATE = 0.3;
 const OPEN_NOTES = 6;
+const OPEN_FEEDBACK = 4;
+const UP_RATE = 0.35;
+const DOWN_RATE = 0.3;
+
+const COMPLAINTS = [
+  "It promised something nobody had confirmed.",
+  "That is not what I asked.",
+  "Too vague, I still do not know what happens next.",
+  "It said it was done, but nothing changed.",
+];
 
 type Capability = {
   kind: AgentRunCallKind;
@@ -171,9 +183,24 @@ function duration(base: number): number {
   return jitter(base * slow, 0.4);
 }
 
-async function loadProfiles(): Promise<AgentProfile[]> {
+async function loadChatPeople(): Promise<string[]> {
   const rows = await db
-    .select({ id: agents.id, name: agents.name, model: agents.model })
+    .select({ id: users.id, role: users.role })
+    .from(users)
+    .where(and(eq(users.disabled, false), ne(users.role, "pending")))
+    .orderBy(asc(users.createdAt));
+  const people = rows.filter((row) => row.role === "user");
+  return (people.length > 0 ? people : rows).map((row) => row.id);
+}
+
+async function loadProfiles(chat: boolean): Promise<AgentProfile[]> {
+  const rows = await db
+    .select({
+      id: agents.id,
+      name: agents.name,
+      model: agents.model,
+      chatAccess: agents.chatAccess,
+    })
     .from(agents)
     .where(eq(agents.isActive, true));
 
@@ -273,12 +300,16 @@ async function loadProfiles(): Promise<AgentProfile[]> {
         if (dead) cap.weight = 0;
       }
 
-      const sources: AgentRunSource[] =
-        subRows.length > 0
-          ? ["dashboard", "v1", "mcp", "v1", "mcp"]
+      const sources: AgentRunSource[] = [
+        ...(subRows.length > 0
+          ? (["dashboard", "v1", "mcp", "v1", "mcp"] as const)
           : capabilities.some((cap) => cap.kind === "mcp")
-            ? ["dashboard", "mcp", "v1"]
-            : ["dashboard", "dashboard", "v1"];
+            ? (["dashboard", "mcp", "v1"] as const)
+            : (["dashboard", "dashboard", "v1"] as const)),
+        ...(chat && row.chatAccess !== "none"
+          ? (["chat", "chat", "chat"] as const)
+          : []),
+      ];
 
       return {
         id: row.id,
@@ -365,7 +396,8 @@ function verdicts(
 }
 
 export async function seedRuns() {
-  const profiles = await loadProfiles();
+  const people = await loadChatPeople();
+  const profiles = await loadProfiles(people.length > 0);
   if (profiles.length === 0) {
     console.log("seed-runs: no active agents.");
     return;
@@ -377,6 +409,7 @@ export async function seedRuns() {
   const transcriptValues: (typeof runTranscripts.$inferInsert)[] = [];
   const verdictValues: (typeof runEvaluations.$inferInsert)[] = [];
   const noteValues: (typeof fixDrafts.$inferInsert)[] = [];
+  const feedbackValues: (typeof runFeedback.$inferInsert)[] = [];
 
   for (let dayOffset = DAYS - 1; dayOffset >= 0; dayOffset--) {
     const dayStart = now - dayOffset * DAY_MS;
@@ -416,12 +449,18 @@ export async function seedRuns() {
       );
 
       const runId = crypto.randomUUID();
+      const person = source === "chat" ? pick(people) : null;
       runValues.push({
         id: runId,
         agentId: profile.id,
         source,
-        subjectId:
-          source !== "dashboard" && Math.random() < 0.7 ? pick(SUBJECTS) : null,
+        subjectId: person
+          ? person
+          : source !== "dashboard" && Math.random() < 0.7
+            ? pick(SUBJECTS)
+            : null,
+        userId: person,
+        threadId: person ? crypto.randomUUID() : null,
         status: failed ? "error" : "ok",
         model: profile.model,
         durationMs: duration(profile.baseDurationMs),
@@ -447,12 +486,14 @@ export async function seedRuns() {
       if (!failed && dayOffset < DEFAULT_TRANSCRIPT_TTL_DAYS) {
         const scenario = pick(SCENARIOS[profile.name] ?? GENERIC_SCENARIOS);
         const flagged = judged.some((verdict) => verdict.status === "fail");
+        const ratedDown =
+          person !== null && (flagged || Math.random() < DOWN_RATE);
         const output = transcriptOutput(
           chosen.filter(
             (cap) =>
               source !== "mcp" || !cap.needsApproval || grantedCaps.has(cap),
           ),
-          flagged ? scenario.bad : scenario.good,
+          flagged || ratedDown ? scenario.bad : scenario.good,
         );
         transcriptValues.push({
           runId,
@@ -460,6 +501,15 @@ export async function seedRuns() {
           output,
           createdAt,
         });
+        if (person && (ratedDown || Math.random() < UP_RATE))
+          feedbackValues.push({
+            runId,
+            userId: person,
+            rating: ratedDown ? "down" : "up",
+            comment: ratedDown ? pick(COMPLAINTS) : null,
+            createdAt,
+            updatedAt: createdAt,
+          });
         if (flagged)
           noteValues.push({
             runId,
@@ -494,6 +544,9 @@ export async function seedRuns() {
   }
 
   const notes = noteValues.slice(-OPEN_NOTES);
+  const downs = feedbackValues.filter((row) => row.rating === "down");
+  for (const row of downs.slice(0, -OPEN_FEEDBACK))
+    row.reviewedAt = new Date((row.createdAt as Date).getTime() + DAY_MS / 2);
 
   const INSERT_CHUNK = 1000;
   await db.transaction(async (tx) => {
@@ -516,11 +569,17 @@ export async function seedRuns() {
         .values(verdictValues.slice(i, i + INSERT_CHUNK));
     }
     if (notes.length > 0) await tx.insert(fixDrafts).values(notes);
+    if (feedbackValues.length > 0)
+      await tx.insert(runFeedback).values(feedbackValues);
   });
 
   console.log(
-    `seed-runs: ${runValues.length} synthetic runs and ${callValues.length} calls over ${DAYS} days, across ${profiles.length} agents; ${transcriptValues.length} transcripts, ${verdictValues.length} verdicts and ${notes.length} open notes.`,
+    `seed-runs: ${runValues.length} synthetic runs and ${callValues.length} calls over ${DAYS} days, across ${profiles.length} agents; ${transcriptValues.length} transcripts, ${verdictValues.length} verdicts and ${notes.length} open notes; ${feedbackValues.length} chat ratings, ${Math.min(downs.length, OPEN_FEEDBACK)} of them thumbs down waiting for review.`,
   );
+  if (people.length === 0)
+    console.log(
+      "seed-runs: nobody has signed in yet, so there are no chat runs or ratings. Sign in, then run seed:runs again to get them.",
+    );
   console.log(
     "seed-runs: this is simulated data to populate the dashboard, not real model calls.",
   );

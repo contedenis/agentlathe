@@ -8,10 +8,10 @@ vi.mock("next/navigation", () => ({ usePathname: () => pathname.current }));
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { NavMain } from "./nav-main";
 
-const renderNav = () =>
+const renderNav = (role: "admin" | "editor" = "admin") =>
   render(
     <SidebarProvider>
-      <NavMain />
+      <NavMain userRole={role} />
     </SidebarProvider>,
   );
 
@@ -31,6 +31,7 @@ describe("NavMain", () => {
 
     expect(linkNames()).toEqual([
       "Home",
+      "Chat",
       "Agents",
       "Schedules",
       "Memory",
@@ -41,10 +42,31 @@ describe("NavMain", () => {
       "Runs",
       "Metrics",
       "Guide",
+      "API keys",
+      "Users",
       "Settings",
     ]);
     for (const label of ["Build", "Library", "Review"])
       expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it("hides the admin sections from an editor", () => {
+    renderNav("editor");
+
+    expect(linkNames()).toEqual([
+      "Home",
+      "Chat",
+      "Agents",
+      "Schedules",
+      "Memory",
+      "HTTP Tools",
+      "Skills",
+      "Knowledge",
+      "Runs",
+      "Metrics",
+      "Guide",
+      "API keys",
+    ]);
   });
 
   it("marks the section of a nested page as the current one", () => {
@@ -84,7 +106,7 @@ describe("NavMain", () => {
     pathname.current = "/runs";
     rerender(
       <SidebarProvider>
-        <NavMain />
+        <NavMain userRole="admin" />
       </SidebarProvider>,
     );
 

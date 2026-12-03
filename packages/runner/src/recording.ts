@@ -3,8 +3,10 @@ import {
   getSettings,
   isTrackingEnabled,
   type MemorySeen,
+  type RunAttachmentRef,
   type RunWarning,
   recordAgentRun,
+  saveRunAttachments,
   saveRunTranscript,
 } from "@agentlathe/db";
 import {
@@ -223,7 +225,11 @@ export type RunRecorder = {
     durationMs?: number;
     error?: unknown;
   }) => Promise<string | null>;
-  attachTranscript: (input: unknown, output: unknown) => Promise<void>;
+  attachTranscript: (
+    input: unknown,
+    output: unknown,
+    attachments?: RunAttachmentRef[],
+  ) => Promise<void>;
   runId: () => string | null;
 };
 
@@ -233,6 +239,8 @@ export type RunRecorderOptions = {
   threadId?: string | null;
   subjectId?: string | null;
   scheduleId?: string | null;
+  userId?: string | null;
+  apiKeyId?: string | null;
   onTranscriptSaved?: (runId: string) => void;
   onMemoryCommitted?: (partitions: MemoryPartitionRef[]) => void;
 };
@@ -244,6 +252,8 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
     threadId = null,
     subjectId = null,
     scheduleId = null,
+    userId = null,
+    apiKeyId = null,
     onTranscriptSaved,
     onMemoryCommitted,
   } = run;
@@ -271,6 +281,8 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
         threadId,
         subjectId,
         scheduleId,
+        userId,
+        apiKeyId,
         model: agent.model,
         durationMs: elapsedMs,
         ...runStats,
@@ -292,12 +304,14 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
       }
       return recorded;
     },
-    attachTranscript: async (input, output) => {
+    attachTranscript: async (input, output, attachments = []) => {
       if (!recorded) return;
-      const ownTraffic = source === "dashboard" || source === "schedule";
+      const ownTraffic =
+        source === "dashboard" || source === "schedule" || source === "chat";
       if (!ownTraffic && !agent.recordTraffic) return;
       const runId = recorded;
       if (!(await saveRunTranscript(runId, input, output))) return;
+      await saveRunAttachments(runId, attachments);
       try {
         onTranscriptSaved?.(runId);
       } catch (err) {

@@ -1,6 +1,56 @@
 # Usage
 
-How to build agents in agentlathe, review what they did and call them from the outside. If you have not got it running yet, start with the [quickstart](../README.md#quickstart-with-docker). For which option to use when, the dashboard's **Guide** page is the shorter read; this file is the reference.
+How to build agents in agentlathe, review what they did and call them from the outside. If you have not got it running yet, start with the [quickstart](../README.md#quickstart). For which option to use when, the dashboard's **Guide** page is the shorter read; this file is the reference.
+
+## Users and roles
+
+Everyone signs in through the instance's identity provider (see [Sign-in](DEPLOYMENT.md#sign-in) to set one up). The first sign-in of an address creates an account; the one in `ADMIN_EMAIL` starts as **admin**, every other one as **pending**, which sees a waiting page until an admin gives it a role on **Users** (`/users`):
+
+- **Admin** — everything, plus users, **Settings**, **MCP servers** (they hold credentials) and the script of a skill: only an admin can add, change or test-run one.
+- **Editor** — the rest of the dashboard: agents, tools, skills (their script read-only), knowledge, memory, schedules, runs, metrics and criteria.
+- **User** — no dashboard. The role is for the chat: a user sees the agents published for everyone or for one of their groups.
+
+**Groups**, at the bottom of **Users**, decide which agents each user sees in the chat. An admin creates a group and picks its members; each agent's **Chat** card, in its form, says who can talk to it: nobody (the default), everyone, or some groups. **Show its reasoning in the chat** (off by default) lets people open the model's reasoning, folded above the answer, when the model shares it; it often repeats the system prompt, the skills and what tools returned, so turn it on only for people who may read those. Editors and admins see every active agent. A user's personal API key reaches the same agents the user sees, and follows their groups as they change.
+
+On **Users**, the switch next to each account turns it off: it is signed out and cannot sign in again until turned back on. Changing a role also signs the account out, so the new role applies at once. You cannot change your own account; another admin can. The `ADMIN_EMAIL` account is made an active admin again whenever it signs in.
+
+The `/api/*` routes the dashboard uses take the same session, so the `curl` examples below need your session cookie (`-b 'better-auth.session_token=…'`, copied from the browser) and the role the matching page needs. `/v1` and the MCP endpoint take [API keys](#api-keys) instead.
+
+## The chat
+
+`/chat` is where people talk to agents. A **user** lands there after signing in; editors and admins open it from **Chat** in the sidebar. **New chat** lists the agents published for you (see the **Chat** card of an agent, and [groups](#users-and-roles)); pick one and write. Editors and admins see every active agent, published or not, to try them out.
+
+- Each chat belongs to one agent and keeps its history until you delete it. Its title comes from the first message; rename, pin, move or delete it from its menu (⋯ next to the chat in the sidebar, or in the chat's header).
+- The sidebar lists **pinned** chats, then **folders** (one level, ⊕ next to *Folders*), then the rest by when you last wrote in them (Today, Yesterday, Previous 7 days, Previous 30 days, Older), and **searches** by title. Deleting a folder keeps its chats. On a phone it opens from ☰ in the header.
+- Under each message, **Copy** copies its text. **Regenerate** asks the agent again for its last answer; **Edit** on your last message changes it and gets a new answer. Either one replaces what came after it in the chat; the earlier answer stays on **Runs** for review.
+- While the agent works, a line says what it is doing — *Searching the documents*, *Asking Response writer* — with the step it is on. When it is done, the steps between two pieces of its answer fold into one line, such as *Asked Ticket classifier, read 2 skills and searched the documents*; click it for the list, with the model's reasoning in between when the agent shows it. The chat never shows what a tool was sent or returned, nor the model's reasoning unless the agent's **Chat** card allows it: skills, documents, tool results and reasoning are the agent's working material, and they stay on **Runs** for the people who review it.
+- A tool that needs approval shows its exact arguments and waits for **Approve** or **Deny**.
+- **👍/👎** under an answer tell the people who maintain the agent how it went; 👎 asks what went wrong, with an optional comment. Click the same thumb again to take it back. A 👎 lands in **Needs attention** on **Runs** until someone opens the run and clicks **Mark reviewed**.
+- **Attach** (📎) images, PDFs and text files; see [Attachments](#attachments).
+- Closing the page does not stop the agent: the reply is there when you come back. **Stop** does stop it.
+- The agent sees you as your account: memory per subject is your own, a memory with a custom key is not used, and an agent memory is shared with everyone who talks to it.
+- If an agent is unpublished for you, its chats stay readable but you cannot write in them.
+
+A line under the message box says so, always. Editors and admins can review every chat turn, like any run: each one is on **Runs**, with source **Chat**, and its transcript follows the instance's retention. Chat turns are recorded unless **Chat** is off under "What to record" in **Settings**.
+
+## Attachments
+
+The chat, the Playground and `/v1` take images (PNG, JPEG, GIF, WebP), PDFs and text files (.txt, .md), up to 20 MB each and 10 to a message. In the chat and the Playground, **Attach** (📎) uploads them; the button only offers images when the agent's model reads them.
+
+- An image goes to the model as an image. A PDF goes whole to a model that says it reads files, and as its extracted text to any other; a text file always goes as text. What a model reads comes from the provider's `/models` (`input_modalities`, as OpenRouter publishes it); a model the provider says nothing about is sent images and gets PDFs as text.
+- On `/v1`, send OpenAI content parts: `{"type": "image_url", "image_url": {"url": "data:image/png;base64,…"}}` or an `https` URL, and `{"type": "file", "file": {"filename": "invoice.pdf", "file_data": "data:application/pdf;base64,…"}}`. An `https` image URL goes to the provider as it is, and the provider downloads it; agentlathe never does. An `http` URL, a `file_id`, a file of another type, or an image for a model that cannot read one is a 400.
+- The run page shows the files a run was given, to editors and admins: an `https` image as a link, without loading it. They are kept while the chat or the run's transcript is, and deleted within a day once nothing refers to them.
+
+Files are stored in Postgres, or in an S3-compatible bucket ([DEPLOYMENT.md](DEPLOYMENT.md#attachment-storage)).
+
+## API keys
+
+`/v1` and the MCP endpoints need an API key, sent as `Authorization: Bearer <key>`. Create one under **API keys** (`/api-keys`); it is shown once, then only its first characters.
+
+- **Personal** — any editor or admin creates them for themselves. A personal key acts as you: its runs are recorded as yours, and their subject is your account, so an agent with per-subject memory uses your memory whatever `x-subject-id` says. It reaches every active agent, or only the ones you pick, and stops working when your account is turned off or no longer has a role. If you lose the editor role, a key you made keeps working on the agents the chat shows you, and only an admin can revoke it.
+- **Service** — only an admin creates them, for an integration that serves other people: a support widget, a backend, a chat front end. A service key belongs to no one, reaches only the agents it lists, and names each run's subject with `x-subject-id`, so the integration must set that header from the identity it checked. The list shows admins who made each one, so the keys of someone who is no longer an admin can be found and revoked.
+
+**Revoke** stops a key at once; its runs keep showing which key started them. Admins see and can revoke everyone's keys. Each run page says who started it: the person in the Playground, the key (and its owner) on `/v1` and MCP.
 
 ## Agents
 
@@ -188,7 +238,7 @@ curl http://localhost:3000/api/schedules/<schedule-uuid>/occurrences
 
 ## Run subjects
 
-A run can say who it acted for: a customer, a ticket, a repository, whatever your callers are about. Send `x-subject-id` on `/v1` or MCP, fill **Act as subject** in the Playground (and **Memory key**, its `x-memory-key`, which appears for agents with a custom-key memory), or give a schedule a **Subject**. The run page shows it, and **Runs** filters by it. It is a label of up to 200 characters that the caller picks, not an identity anyone checked: see [SECURITY.md](../SECURITY.md).
+A run can say who it acted for: a customer, a ticket, a repository, whatever your callers are about. Send `x-subject-id` on `/v1` or MCP with a service key (a personal key's runs are always its owner's), fill **Act as subject** in the Playground (and **Memory key**, its `x-memory-key`, which appears for agents with a custom-key memory), or give a schedule a **Subject**. The run page shows it, and **Runs** filters by it. It is a label of up to 200 characters that the integration picks, not an identity agentlathe checked: see [SECURITY.md](../SECURITY.md).
 
 ## Memory
 
@@ -229,7 +279,7 @@ curl -X POST http://localhost:3000/api/agents \
 
 `type` is `none`, `agent`, `agent_subject` or `custom`; `custom` also takes `memoryKey`. Over the API every `settings` field is required, and `charLimit` runs from 1,000 to 20,000. Switching type keeps the old memory's entries, off, until you switch back. Changing a custom key starts an empty memory for the new key; the old key's entries stay on the memory's page, and come back if you set the old key again. The other `/api/memory-stores` routes are the dashboard's own and may change between versions.
 
-**Forgetting a subject.** **Forget subject**, on a per-subject memory or on **Runs** filtered by a subject, deletes that subject's memory in every agent, with its history; the transcripts and fix drafts of its runs; and the schedules that act for it. The runs stay, without the subject, so metrics do not change. What its runs wrote into an agent memory or a custom-key one stays there: delete it by hand. A run for that subject still in progress when you forget it can save to its memory when it ends, and is recorded with the subject: forget again once its traffic has stopped.
+**Forgetting a subject.** Admins only. **Forget subject**, on a per-subject memory or on **Runs** filtered by a subject, deletes that subject's memory in every agent, with its history; the transcripts and fix drafts of its runs; and the schedules that act for it; for a person's id, also their chats, folders and ratings, and their id and API keys on the runs they started or reviewed. The runs stay, without the subject, so metrics do not change. What its runs wrote into an agent memory or a custom-key one stays there: delete it by hand. A run for that subject still in progress when you forget it can save to its memory when it ends, and is recorded with the subject: forget again once its traffic has stopped.
 
 ```bash
 curl -X POST http://localhost:3000/api/subjects/forget \
@@ -296,13 +346,13 @@ Search is the same with or without the Postgres [pgvector](https://github.com/pg
 
 Three tables, deliberately separated:
 
-- **`agent_runs`** — one row per call: agent, source (`dashboard` / `v1` / `mcp` / `schedule`), status, `thread_id`, `subject_id`, model, duration, steps, tool calls, in/out tokens, approvals requested and granted, error. **No message content.**
+- **`agent_runs`** — one row per call: agent, source (`dashboard` / `v1` / `mcp` / `schedule` / `chat`), status, `thread_id`, `subject_id`, model, duration, steps, tool calls, in/out tokens, approvals requested and granted, error. **No message content.**
 - **`agent_run_calls`** — one row per invocation inside a run: `kind` (`tool`, `mcp`, `sub_agent`, `skill`, `memory`, `knowledge`), name, duration, status (`ok` / `error` / `denied`). This is what makes "which tool is slow, which one keeps getting denied" answerable. A skill's script is a `skill` call under its tool name (`skill_…`); loading the skill's text is a `skill` call under the skill's name.
 - **`run_transcripts`** — the actual input and output messages, keyed 1:1 on the run.
 
 Each run also points at the **agent version** it ran with: a hash of the agent's behavior-relevant configuration (model, prompt, step limit, skills and their scripts, tools, MCP selections, sub-agents, memory settings, knowledge collections and their modes) taken when the run started. The run detail page shows its first 8 characters next to the duration, so two runs with the same short hash ran with the same configuration; clicking it opens that configuration: prompt, skills, tools, MCP selections, sub-agents, memory and knowledge. MCP auth headers are never part of it, and of a tool or server URL only scheme and host stay readable; the rest is stored as a short digest.
 
-Whether a run is recorded at all is gated **per source**, in `settings`: `trackDashboardRuns` and `trackScheduleRuns` default to `true`, `trackV1Runs` and `trackMcpRuns` to `false`. Toggle them under "What to record" in **Settings** (`/settings`), or over the API:
+Whether a run is recorded at all is gated **per source**, in `settings`: `trackDashboardRuns`, `trackScheduleRuns` and `trackChatRuns` default to `true`, `trackV1Runs` and `trackMcpRuns` to `false`. Toggle them under "What to record" in **Settings** (`/settings`), or over the API:
 
 ```bash
 curl -X PATCH http://localhost:3000/api/settings \
@@ -336,7 +386,7 @@ curl -X POST http://localhost:3000/api/runs/<run-uuid>/fix-drafts \
   }'
 ```
 
-The Home page surfaces a **"Needs attention"** list — runs that either failed or carry an open note — instead of just the most recent ones, so the queue stays useful once you have thousands of runs.
+The Home page surfaces a **"Needs attention"** list — runs that failed, carry an open note, or were rated 👎 in the chat and not reviewed yet — instead of just the most recent ones, so the queue stays useful once you have thousands of runs.
 
 ## Criteria
 
@@ -389,7 +439,7 @@ On the **Runs** page every row summarises its verdicts: a red badge counts failu
 - **Failed a criterion**: runs with at least one failing verdict, after human reviews. A run that failed to finish is a different thing: it shows as an error in the status column.
 - **Not evaluated**: runs with a stored transcript and no counted verdicts, for agents that have at least one active criterion, to spot gaps (for example runs from before you wrote a criterion).
 
-Next to them, **Needs attention** keeps the runs that failed or carry an open note — the same list Home shows — and an agent's **Runs** link opens the list filtered to that agent. The filters combine. A run opened from the list remembers the filters it came from: the arrows at the top of the run page go to the newer and the older run in that same list, so a queue can be reviewed without going back to it.
+Next to them, **Needs attention** keeps the runs that failed, carry an open note, or were rated 👎 in the chat and not reviewed yet — the same list Home shows — and an agent's **Runs** link opens the list filtered to that agent. **Feedback** filters by thumb, and the Notes column shows it: a red 👎 is not reviewed yet. The run page shows the rating, its comment and who left it, and a 👎 has **Mark reviewed** (then **Reopen**). The filters combine. A run opened from the list remembers the filters it came from: the arrows at the top of the run page go to the newer and the older run in that same list, so a queue can be reviewed without going back to it.
 
 ## The agent builder
 
@@ -415,10 +465,12 @@ The builder is a chat that knows what this instance has and proposes configurati
 
 Every **active** agent is exposed as a model. Point any OpenAI-compatible client (Cursor, LiteLLM, the `openai` SDK) at `http://localhost:3000/v1`. The agent's **Connect** tab has this call, the SDK snippets and the MCP client block filled in for that agent.
 
+Every request needs an [API key](#api-keys) in `Authorization: Bearer <key>`; without one, or with a revoked one, the answer is a 401. A key only sees the agents it reaches.
+
 `GET /v1/models` returns each agent's **ID** (a slug you pick in the agent form — lowercase letters, digits, `.`, `_`, `-`) as the model `id`:
 
 ```bash
-curl http://localhost:3000/v1/models
+curl http://localhost:3000/v1/models -H "Authorization: Bearer $AGENTLATHE_API_KEY"
 ```
 ```json
 {
@@ -434,6 +486,7 @@ The `model` field accepts **the agent's ID, its display name, or its UUID** — 
 ```bash
 # by UUID, streaming
 curl http://localhost:3000/v1/chat/completions \
+  -H "Authorization: Bearer $AGENTLATHE_API_KEY" \
   -H "Content-Type: application/json" \
   -H "x-thread-id: my-conversation-42" \
   -d '{
@@ -445,6 +498,7 @@ curl http://localhost:3000/v1/chat/completions \
 
 # by ID
 curl http://localhost:3000/v1/chat/completions \
+  -H "Authorization: Bearer $AGENTLATHE_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "support-triage",
@@ -457,7 +511,7 @@ import OpenAI from "openai";
 
 const client = new OpenAI({
   baseURL: "http://localhost:3000/v1",
-  apiKey: "not-needed", // no auth — see the security model
+  apiKey: process.env.AGENTLATHE_API_KEY, // created under API keys
 });
 
 const res = await client.chat.completions.create({
@@ -466,7 +520,7 @@ const res = await client.chat.completions.create({
 });
 ```
 
-The API is **stateless**: the caller owns the full `messages` history on every request. The optional `x-thread-id` header groups the runs of one conversation in the dashboard; without it each call stands alone. `x-subject-id` names who the run acted for, and `x-memory-key` picks a memory with a custom key (see [Memory](#memory)); each takes up to 200 characters, and a longer one is refused with a 400.
+The API is **stateless**: the caller owns the full `messages` history on every request. The optional `x-thread-id` header groups the runs of one conversation in the dashboard; without it each call stands alone. `x-subject-id` names who the run acted for (with a service key; a personal key always acts for its owner), and `x-memory-key` picks a memory with a custom key (see [Memory](#memory)); each takes up to 200 characters, and a longer one is refused with a 400.
 
 Tools flagged `needsApproval` are **automatically denied** on `/v1` — it is headless, there is nobody there to approve. The model gets back `tool '<name>' requires approval; not available over the API` and can carry on without it.
 
@@ -482,12 +536,15 @@ POST http://localhost:3000/mcp/agents/{agent-id-or-uuid}
 
 The path segment accepts the agent's **ID (slug), its URL-encoded name, or its UUID** — same resolver as the `/v1` `model` field.
 
-It speaks streamable HTTP (protocol `2025-11-25`, `2025-06-18` accepted) and exposes exactly **one tool**, `ask_{id}` — the agent with ID `response-writer` becomes `ask_response-writer` — taking a single `message` string and returning the agent's answer. Progress notifications are sent per step when the client supplies a `progressToken`. `x-subject-id` and `x-memory-key` are read from the HTTP request headers, as on `/v1`; one over 200 characters is refused with an invalid-params error.
+It speaks streamable HTTP (protocol `2025-11-25`, `2025-06-18` accepted) and exposes exactly **one tool**, `ask_{id}` — the agent with ID `response-writer` becomes `ask_response-writer` — taking a single `message` string and returning the agent's answer. Progress notifications are sent per step when the client supplies a `progressToken`. The API key goes in the `Authorization` header, and `x-subject-id` and `x-memory-key` are read from the HTTP request headers, as on `/v1`; one over 200 characters is refused with an invalid-params error.
 
 ```json
 {
   "mcpServers": {
-    "support-triage": { "url": "http://localhost:3000/mcp/agents/support-triage" }
+    "support-triage": {
+      "url": "http://localhost:3000/mcp/agents/support-triage",
+      "headers": { "Authorization": "Bearer <your API key>" }
+    }
   }
 }
 ```
@@ -504,10 +561,10 @@ Two things get stored, and they are governed separately:
 
 | | What it stores | Default | Where to change it |
 |---|---|---|---|
-| **Run** | One row: agent, source, status, duration, steps, tokens, tool calls. No message content. | Playground and schedules **on**; API and MCP **off** | "What to record" in **Settings** (`/settings`), or `PATCH /api/settings` |
-| **Transcript** | The actual messages of the call, input and output. | Playground and schedules **always**; API and MCP **off** | "Record external traffic" on the agent |
+| **Run** | One row: agent, source, status, duration, steps, tokens, tool calls. No message content. | Playground, chat and schedules **on**; API and MCP **off** | "What to record" in **Settings** (`/settings`), or `PATCH /api/settings` |
+| **Transcript** | The actual messages of the call, input and output. | Playground, chat and schedules **always**; API and MCP **off** | "Record external traffic" on the agent |
 
-So the default is: your own experiments are recorded, third-party traffic is not — until you decide otherwise, per agent.
+So the default is: your own experiments and the chat are recorded, `/v1` and MCP traffic is not — until you decide otherwise, per agent.
 
 **Transcripts are stored verbatim. There is no redaction.** If a caller sends an API key, a customer's email or a medical record in a message, that is what lands in your database, in plaintext, on any agent you switched recording on for. agentlathe does not detect, mask or hash anything. Turning on recording for an agent that serves real users is a decision about their data, not just yours — make it deliberately, and tell them if that is what your jurisdiction expects.
 
@@ -515,10 +572,10 @@ Retention is TTL-based and swept lazily (on page loads, and every ten minutes or
 
 **Evaluated transcripts leave the instance.** When an agent has active criteria, each run that is evaluated (or previewed against a draft criterion) is sent to the judge as text: TypeSafe's Jev, through OpenRouter by default or the host `JUDGE_URL` names. Agents without criteria send nothing, and switching off "Evaluate new runs automatically" limits it to the runs you evaluate by hand.
 
-**Memory has no TTL.** Entries and every past version stay until you delete the memory or its agent: deleting an entry hides it but keeps its history, which can be restored. Forgetting a subject removes that subject's memory and transcripts. Like transcripts, memory is not redacted: the agent's tools refuse an entry that looks like a credential, and nothing else is checked.
+**Memory has no TTL.** Entries and every past version stay until you delete the memory or its agent: deleting an entry hides it but keeps its history, which can be restored. Forgetting a subject removes that subject's memory and transcripts and, when the subject is a person's id, their chats, folders and ratings and the attachments nothing else uses. Like transcripts, memory is not redacted: the agent's tools refuse an entry that looks like a credential, and nothing else is checked.
 
 **The builder sends your catalog to its model.** When someone uses the [builder](#the-agent-builder), the names and descriptions of what the instance has go to the builder's model at your provider, and for an existing agent also its configuration and the notes, verdicts and transcripts the builder reads. Its conversations are not recorded on the server; they stay in the browser tab. See [SECURITY.md](../SECURITY.md#the-builder-sends-your-catalog-to-its-model).
 
-**Knowledge documents leave the instance to be indexed.** The whole text of every document you upload is sent to the embedding provider, again whenever `EMBEDDING_MODEL` changes, and what agents find or read whole goes to their model with each run. Documents, their text and their passages have no TTL and no redaction, and anyone who reaches the dashboard can read and download them. A document can also carry text written to steer the agent: see [SECURITY.md](../SECURITY.md#knowledge-is-sent-out-to-be-indexed-and-read-as-data).
+**Knowledge documents leave the instance to be indexed.** The whole text of every document you upload is sent to the embedding provider, again whenever `EMBEDDING_MODEL` changes, and what agents find or read whole goes to their model with each run. Documents, their text and their passages have no TTL and no redaction, and every editor and admin can read and download them. A document can also carry text written to steer the agent: see [SECURITY.md](../SECURITY.md#knowledge-is-sent-out-to-be-indexed-and-read-as-data).
 
 The reasoning behind these defaults, and the tradeoffs they accept, are in [SECURITY.md](../SECURITY.md).

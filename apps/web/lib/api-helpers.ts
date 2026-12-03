@@ -55,6 +55,7 @@ const UNIQUE_VIOLATION_MESSAGES: Record<string, string> = {
   agents_slug_unique: "An agent with this slug already exists.",
   knowledge_collections_name_unique:
     "A collection with this name already exists.",
+  user_groups_name_unique: "A group with this name already exists.",
 };
 
 const SELF_REFERENCE_CHECK_CONSTRAINT = "agent_sub_agents_parent_child_check";

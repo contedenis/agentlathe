@@ -9,6 +9,16 @@ const recorder = {
 };
 
 vi.mock("@/lib/run-recorder", () => ({ createRecorder: () => recorder }));
+vi.mock("@/lib/api-keys", () => ({
+  authenticateApiKey: async () => ({
+    apiKeyId: "key-1",
+    kind: "service",
+    userId: null,
+    allAgents: true,
+    agentIds: [],
+  }),
+  openAIKeyError: () => new Response(null, { status: 401 }),
+}));
 vi.mock("@agentlathe/runner", () => ({
   loadActiveAgent: async () => ({ id: "agent-1", slug: "agent" }),
   openAIMessagesToModelMessages: (messages: unknown) => messages,

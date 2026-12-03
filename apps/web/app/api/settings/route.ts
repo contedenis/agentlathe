@@ -5,6 +5,7 @@ import {
 } from "@agentlathe/db";
 import { z } from "zod";
 import { parseBody } from "@/lib/api-helpers";
+import { requireRole } from "@/lib/auth";
 
 const trackingSchema = z
   .object({
@@ -12,6 +13,7 @@ const trackingSchema = z
     trackV1Runs: z.boolean().optional(),
     trackMcpRuns: z.boolean().optional(),
     trackScheduleRuns: z.boolean().optional(),
+    trackChatRuns: z.boolean().optional(),
     agentRunTtlDays: z
       .number()
       .int()
@@ -31,11 +33,15 @@ const trackingSchema = z
     message: "Send at least one field.",
   });
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireRole(req, "admin");
+  if ("error" in auth) return auth.error;
   return Response.json(await getSettings());
 }
 
 export async function PATCH(req: Request) {
+  const auth = await requireRole(req, "admin");
+  if ("error" in auth) return auth.error;
   const parsed = await parseBody(req, trackingSchema);
   if ("error" in parsed) return parsed.error;
   return Response.json(await setSettings(parsed.data));

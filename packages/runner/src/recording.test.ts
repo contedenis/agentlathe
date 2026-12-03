@@ -6,11 +6,17 @@ vi.mock("@agentlathe/db", async (importOriginal) => ({
   getSettings: vi.fn(),
   recordAgentRun: vi.fn(),
   saveRunTranscript: vi.fn(),
+  saveRunAttachments: vi.fn(),
 }));
 vi.mock("./versions", () => ({ resolveAgentVersion: vi.fn() }));
 vi.mock("./memory", () => ({ commitMemoryWrites: vi.fn(async () => []) }));
 
-import { getSettings, recordAgentRun, saveRunTranscript } from "@agentlathe/db";
+import {
+  getSettings,
+  recordAgentRun,
+  saveRunAttachments,
+  saveRunTranscript,
+} from "@agentlathe/db";
 import type { AgentRow } from "./loaders";
 import { commitMemoryWrites, type MemoryDraft } from "./memory";
 import {
@@ -243,6 +249,7 @@ describe("createRunRecorder — the single writer of the run record", () => {
       trackV1Runs: true,
       trackMcpRuns: false,
       trackScheduleRuns: true,
+      trackChatRuns: true,
       agentRunTtlDays: 90,
       transcriptTtlDays: 14,
       judgeModel: "typesafe/jev-1.13",
@@ -459,6 +466,27 @@ describe("createRunRecorder — the single writer of the run record", () => {
     );
   });
 
+  it("records who started the run: a user, an API key, or nobody", async () => {
+    await createRunRecorder({
+      agent: agentRow(),
+      source: "v1",
+      userId: "user-1",
+      apiKeyId: "key-1",
+    }).record({});
+    await createRunRecorder({ agent: agentRow(), source: "schedule" }).record(
+      {},
+    );
+
+    expect(recordAgentRun).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ userId: "user-1", apiKeyId: "key-1" }),
+    );
+    expect(recordAgentRun).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ userId: null, apiKeyId: null }),
+    );
+  });
+
   it("external traffic is only stored when the agent opted in", async () => {
     const optedOut = createRunRecorder({
       agent: agentRow({ recordTraffic: false }),
@@ -507,6 +535,22 @@ describe("createRunRecorder — the single writer of the run record", () => {
 
       expect(onTranscriptSaved).toHaveBeenCalledTimes(1);
       expect(onTranscriptSaved).toHaveBeenCalledWith("run-1");
+    });
+
+    it("links the run's attachments only once its transcript is stored", async () => {
+      const recorder = createRunRecorder({
+        agent: agentRow(),
+        source: "dashboard",
+      });
+      await recorder.record({});
+      vi.mocked(saveRunTranscript).mockResolvedValueOnce(false);
+      await recorder.attachTranscript(["in"], ["out"], [{ sha256: "a" }]);
+      expect(saveRunAttachments).not.toHaveBeenCalled();
+
+      await recorder.attachTranscript(["in"], ["out"], [{ sha256: "a" }]);
+      expect(saveRunAttachments).toHaveBeenCalledWith("run-1", [
+        { sha256: "a" },
+      ]);
     });
 
     it("does not fire when tracking produced no run row", async () => {

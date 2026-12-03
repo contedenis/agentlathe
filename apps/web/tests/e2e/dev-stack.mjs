@@ -7,6 +7,7 @@ import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
+import { startDex } from "./dex.mjs";
 import { APP_PORT } from "./port.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -64,9 +65,10 @@ if (await alreadyRunning(`http://127.0.0.1:${APP_PORT}/`)) {
 }
 
 const apiKey = requireOpenRouterKey();
-const container = await new PostgreSqlContainer(
-  "pgvector/pgvector:0.8.6-pg16-trixie",
-).start();
+const [container, dex] = await Promise.all([
+  new PostgreSqlContainer("pgvector/pgvector:0.8.6-pg16-trixie").start(),
+  startDex(APP_PORT),
+]);
 const databaseUrl = container.getConnectionUri();
 
 const pool = new pg.Pool({ connectionString: databaseUrl });
@@ -109,6 +111,7 @@ const app = spawn("pnpm", ["exec", "next", "dev", "-p", String(APP_PORT)], {
     // The proxy's Host allowlist defaults to :3000; this stack runs on another port.
     APP_URL: `http://localhost:${APP_PORT}`,
     SCHEDULER_ENABLED: "false",
+    ...dex.env,
   },
   stdio: "inherit",
   shell: true,
@@ -120,6 +123,7 @@ writeFileSync(
   JSON.stringify({
     persistent: true,
     containerId: container.getId(),
+    dexContainerId: dex.container.getId(),
     appPid: app.pid,
     toolServerPid: toolServer.pid,
     databaseUrl,
@@ -140,7 +144,8 @@ function shutdown() {
       else process.kill(-pid, "SIGKILL");
     } catch {}
   }
-  execSync(`docker rm -f ${container.getId()}`, { stdio: "ignore" });
+  for (const id of [container.getId(), dex.container.getId()])
+    execSync(`docker rm -f ${id}`, { stdio: "ignore" });
   process.exit(0);
 }
 process.on("SIGINT", shutdown);

@@ -1,5 +1,6 @@
 import { RUN_LABEL_MAX_LENGTH } from "@agentlathe/db/constants";
 import {
+  getInputModalities,
   loadActiveAgent,
   safeValidateUIMessages,
   streamAgentForUI,
@@ -7,6 +8,9 @@ import {
 } from "@agentlathe/runner";
 import { z } from "zod";
 import { isUuid, parseBody } from "@/lib/api-helpers";
+import { blobShaFrom } from "@/lib/attachment-policy";
+import { fileParts, resolveBlobAttachments } from "@/lib/attachments";
+import { getSessionUser } from "@/lib/auth";
 import { createRecorder } from "@/lib/run-recorder";
 
 const chatBodySchema = z.object({
@@ -36,8 +40,17 @@ export async function POST(
       { status: 400 },
     );
   const messages = validated.data as UIMessage[];
+  const attachedShas = fileParts(messages).map((part) => blobShaFrom(part.url));
+  if (attachedShas.some((sha) => sha === null))
+    return Response.json(
+      { error: "Attach files through /api/attachments." },
+      { status: 400 },
+    );
 
-  const agent = await loadActiveAgent(id);
+  const [agent, user] = await Promise.all([
+    loadActiveAgent(id),
+    getSessionUser(req.headers),
+  ]);
   if (!agent)
     return Response.json(
       { error: "Agent not found or inactive." },
@@ -51,11 +64,27 @@ export async function POST(
     source: "dashboard",
     threadId,
     subjectId: parsed.data.subjectId || null,
+    userId: user?.id ?? null,
   });
 
   try {
     const response = await streamAgentForUI(agent, messages, {
-      onTranscript: (input, output) => recorder.attachTranscript(input, output),
+      onTranscript: (input, output) =>
+        recorder.attachTranscript(
+          input,
+          output,
+          fileParts(input).flatMap((part) => {
+            const sha256 = blobShaFrom(part.url);
+            return sha256 ? [{ sha256 }] : [];
+          }),
+        ),
+      prepareMessages: async (messages) =>
+        attachedShas.length === 0
+          ? messages
+          : resolveBlobAttachments(
+              messages,
+              await getInputModalities(agent.model),
+            ),
       abortSignal: req.signal,
       onRunEnd: (outcome) => recorder.record(outcome),
       run: {

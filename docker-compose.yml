@@ -40,6 +40,7 @@ services:
       PROVIDER_API_KEY: ${PROVIDER_API_KEY:?PROVIDER_API_KEY is required, set it in .env}
       PROVIDER_BASE_URL: ${PROVIDER_BASE_URL:-https://openrouter.ai/api/v1}
       APP_URL: ${APP_URL:-http://localhost:3000}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required, set it in .env (openssl rand -base64 32)}
     depends_on:
       postgres: { condition: service_healthy }
       migrator: { condition: service_completed_successfully }
@@ -52,6 +53,19 @@ services:
       start_period: 15s
       retries: 3
     restart: unless-stopped
+
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1
+    profiles: [ dev-idp ]
+    command: [ "dex", "serve", "/etc/dex/dex.yaml" ]
+    volumes: [ "./dev/dex.yaml:/etc/dex/dex.yaml:ro" ]
+    ports: [ "127.0.0.1:5556:5556" ]
+
+  s3:
+    image: chrislusf/seaweedfs:4.55
+    profiles: [ dev-s3 ]
+    command: [ "server", "-s3", "-dir=/data" ]
+    ports: [ "127.0.0.1:8333:8333" ]
 
 volumes:
   postgres_data:

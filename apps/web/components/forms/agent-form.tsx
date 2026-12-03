@@ -12,6 +12,11 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import {
+  type AgentChatConfig,
+  ChatAccessPicker,
+  EMPTY_CHAT_CONFIG,
+} from "@/components/forms/chat-access-picker";
+import {
   type KnowledgeCatalogItem,
   KnowledgePicker,
 } from "@/components/forms/knowledge-picker";
@@ -97,6 +102,8 @@ export type AgentFormValues = {
   mcpTools: McpToolSelection[];
   memory: AgentMemoryConfig;
   knowledge: KnowledgeLink[];
+  chat?: AgentChatConfig;
+  showReasoning?: boolean;
 };
 
 export function AgentForm({
@@ -104,6 +111,7 @@ export function AgentForm({
   collections,
   models,
   contextFallback,
+  groups = [],
   initial,
   draft,
   onSaved,
@@ -112,6 +120,7 @@ export function AgentForm({
   collections: KnowledgeCatalogItem[];
   models: ModelOption[];
   contextFallback: number;
+  groups?: { id: string; name: string }[];
   initial?: AgentFormValues;
   draft?: Partial<Omit<AgentFormValues, "id">>;
   onSaved?: () => void;
@@ -146,6 +155,12 @@ export function AgentForm({
   );
   const [knowledge, setKnowledge] = useState<KnowledgeLink[]>(
     start.knowledge ?? [],
+  );
+  const [showReasoning, setShowReasoning] = useState(
+    start.showReasoning ?? false,
+  );
+  const [chat, setChat] = useState<AgentChatConfig>(
+    start.chat ?? EMPTY_CHAT_CONFIG,
   );
   const contextLength =
     models.find((option) => option.id === model)?.contextLength ??
@@ -205,6 +220,8 @@ export function AgentForm({
       mcpTools,
       memory: memoryConfigBody(memory),
       knowledge,
+      chat,
+      showReasoning,
     };
     try {
       if (mode === "create") {
@@ -421,6 +438,42 @@ export function AgentForm({
             onChange={setKnowledge}
             contextLength={contextLength}
           />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Chat</CardTitle>
+          <CardDescription>
+            Who can talk to this agent in agentlathe's chat. Editors and admins
+            always can.
+          </CardDescription>
+          <GuideLink section="chat" topic="the chat" />
+        </CardHeader>
+        <CardContent className="flex flex-col gap-[18px]">
+          <ChatAccessPicker
+            value={chat}
+            onChange={setChat}
+            groups={groups}
+            memoryType={memory.type}
+          />
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <Switch
+                id="showReasoning"
+                checked={showReasoning}
+                onCheckedChange={setShowReasoning}
+              />
+              <Label htmlFor="showReasoning">
+                Show its reasoning in the chat
+              </Label>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              When the model shares its reasoning, people see it folded above
+              the answer. It often repeats the system prompt, skills and what
+              tools returned, so leave it off unless they may read those.
+            </p>
+          </div>
         </CardContent>
       </Card>
 

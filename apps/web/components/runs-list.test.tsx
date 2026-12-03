@@ -22,6 +22,8 @@ function makeRun(overrides: Partial<Run> = {}): Run {
     agentId: "a1",
     agentName: "Support",
     openDrafts: 0,
+    feedbackRating: null,
+    feedbackReviewed: false,
     evaluationTotal: 0,
     evaluationFailed: 0,
     evaluationNeedsReview: 0,

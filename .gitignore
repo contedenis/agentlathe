@@ -51,5 +51,6 @@ skills-lock.json
 market-research/*
 .vscode/
 apps/web/tests/e2e/.state.json
+apps/web/tests/e2e/.auth/
 apps/web/test-results/
 apps/web/playwright-report/

@@ -22,6 +22,7 @@ describe("ForgetSubjectButton", () => {
           memories: 2,
           runs: 1,
           transcripts: 1,
+          chats: 0,
           schedules: [{ id: "s1", name: "Follow-up" }],
         }}
         redirectTo="/runs"

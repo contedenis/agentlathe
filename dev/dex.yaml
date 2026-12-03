@@ -1,0 +1,33 @@
+issuer: http://localhost:5556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+oauth2:
+  skipApprovalScreen: true
+
+staticClients:
+  - id: agentlathe
+    name: agentlathe
+    secret: agentlathe-dev-secret
+    redirectURIs:
+      - http://localhost:3000/api/auth/callback/oidc
+
+enablePasswordDB: true
+
+staticPasswords:
+  - email: admin@agentlathe.test
+    username: admin
+    userID: 2f3c0b6e-6d8a-4f3e-9a51-0c7d2a1e4b01
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+  - email: editor@agentlathe.test
+    username: editor
+    userID: 7a1d9e42-3b5c-4c8f-8e2a-5f6b1c9d0e02
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+  - email: user@agentlathe.test
+    username: user
+    userID: c4e8b1a7-9f2d-4a6b-b3c5-8d0e7f1a2b03
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { makePdf } from "../pdf-fixture";
+import { adminApiKey, adminFetch } from "./admin-fetch";
 import { APP_PORT } from "./port.mjs";
 import { stackPool } from "./stack-db";
 
@@ -40,7 +41,7 @@ async function createAgent(
   systemPrompt: string,
   knowledge: { collectionId: string; mode: "search" | "always" }[],
 ) {
-  const response = await fetch(`${BASE_URL}/api/agents`, {
+  const response = await adminFetch(`${BASE_URL}/api/agents`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -58,7 +59,10 @@ async function createAgent(
 async function ask(slug: string, content: string) {
   const response = await fetch(`${BASE_URL}/v1/chat/completions`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${await adminApiKey()}`,
+    },
     body: JSON.stringify({
       model: slug,
       messages: [{ role: "user", content }],
@@ -74,7 +78,7 @@ async function ask(slug: string, content: string) {
 async function upload(collectionId: string, name: string, bytes: Uint8Array) {
   const form = new FormData();
   form.set("file", new File([bytes as Uint8Array<ArrayBuffer>], name));
-  return fetch(
+  return adminFetch(
     `${BASE_URL}/api/knowledge/collections/${collectionId}/documents`,
     {
       method: "POST",
@@ -154,7 +158,7 @@ test.describe("knowledge", () => {
 
   test("an always-read collection reaches the agent without a search", async () => {
     test.setTimeout(MODEL_TIMEOUT * 3);
-    const created = await fetch(`${BASE_URL}/api/knowledge/collections`, {
+    const created = await adminFetch(`${BASE_URL}/api/knowledge/collections`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: `Office ${STAMP}`, description: "" }),
@@ -193,7 +197,7 @@ test.describe("knowledge", () => {
   });
 
   test("a PDF over 10 MB reaches the app whole through the proxy", async () => {
-    const created = await fetch(`${BASE_URL}/api/knowledge/collections`, {
+    const created = await adminFetch(`${BASE_URL}/api/knowledge/collections`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: `Large ${STAMP}`, description: "" }),

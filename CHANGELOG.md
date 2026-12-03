@@ -4,6 +4,48 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
+### Added
+
+- **Sign-in.** The dashboard asks people to sign in through your OpenID Connect identity provider: Google, Microsoft Entra ID, Okta, Keycloak, Authentik or any other. agentlathe stores no passwords and keeps no tokens from the provider. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#sign-in) walks through registering it, with Google step by step.
+- **Roles and a Users page.** Accounts are **admin** (users, Settings, MCP servers, skill scripts), **editor** (the rest of the dashboard) or **user** (the chat only). A new account waits as **pending** until an admin gives it a role on **Users**, where an admin can also turn an account off. `AUTH_ALLOWED_DOMAINS` limits which email domains can create an account at all.
+- **Chat.** `/chat` is a chat for your agents: people with the **user** role land there, editors and admins open it from the sidebar. Each chat keeps its history, says what the agent is doing (searching the documents, asking another agent), folded into one line once it is done, without showing what its tools were sent or returned or what the model reasoned, shows a tool's exact arguments before you approve it, and keeps the agent working if you close the page. Images, PDFs and text files can be attached: images go to models that read them, PDFs whole to models that read files and as text to the rest. Chats can be renamed, pinned, filed in folders, searched by title and deleted; the last answer can be regenerated and the last message edited. A line under the message box tells people that their conversations can be reviewed. Every turn is a run you can review, with source **Chat**. The chat works on a phone, where the list of chats opens from the header.
+- **Feedback from the chat.** 👍/👎 under each answer, with an optional comment on 👎. A 👎 lands in **Needs attention** (Home and Runs) until someone marks it reviewed on the run page; **Runs** can be filtered by feedback and shows it on each row.
+- **Attachments in the Playground and on `/v1`.** The Playground has the chat's 📎, and `/v1` takes OpenAI `image_url` parts (base64 or `https`) and `file` parts (base64). The same file sent again, as `/v1` and the Playground resend the conversation, is stored once, and the run page shows it.
+- Attachments can be stored in any S3-compatible bucket (AWS S3, Cloudflare R2, Garage, SeaweedFS) instead of Postgres: set `S3_BUCKET` ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#attachment-storage)).
+- The Playground looks like the chat: answers without a bubble next to the agent's initials, a single message box with 📎 inside, and **Copy** next to **Note a fix** and **Open run**. The run page shows transcripts the same way.
+- The dashboard's sidebar keeps the MCP and API addresses behind a **Connect** button, so the whole menu fits on a laptop screen.
+- `DASHBOARD_ENABLED=false` serves only the chat from a deployment, to expose it while the dashboard stays private.
+- **API keys for `/v1` and MCP**, under **API keys**. A personal key acts as the person who made it, with their memory, on every agent or the ones they pick; a service key, made by an admin, reaches only the agents it lists and names each run's subject with `x-subject-id`, for an integration that serves other people. A key is shown once and can be revoked.
+- **Groups**, on **Users**, and a **Chat** card in the agent form: an agent is in the chat for nobody (the default), for everyone, or for some groups. The card warns when an agent with one shared memory would carry what one person says to another.
+- Each run page says who started it: the person in the Playground, the API key (and its owner) on `/v1` and MCP.
+- An agent can show its reasoning in the chat (**Show its reasoning in the chat**, on its **Chat** card, off by default): people open it from a folded block above the answer, when the model shares its reasoning. The Playground and the run page show it folded for every run.
+- The **Guide** has a section on the chat and access: publishing an agent, groups, roles, API keys and feedback. The agent form's **Chat** card links to it.
+- `seed:demo` puts General orchestrator in the chat for everyone and Support coordinator, showing its reasoning, for a new **Support team** group, also on a demo seeded before. Run after someone has signed in, `seed:runs` adds chat runs for those agents, some rated 👍 or 👎, a few of the 👎 still waiting for review.
+- `seed:demo` gives its **agentlathe local** MCP server a service key for Response writer, now that `/mcp` asks for one, also on a demo seeded before. The key is stored in the server's headers like any MCP credential; revoke it on **API keys** if you do not want it.
+- For development, `docker-compose.yml` has a Dex identity provider with test users under the `dev-idp` profile ([docs/DEVELOPING.md](docs/DEVELOPING.md#signing-in-locally)) and a SeaweedFS S3 server under `dev-s3`.
+
+### Changed
+
+- Only an admin can forget a subject, now that it also deletes a person's chats and their name on the runs they started.
+- A chat or Playground message carries at most 10 files.
+- **API keys** shows admins who made each service key.
+- Only an admin can add, change or test-run a skill's script; editors see it read-only and can still attach the skill to an agent.
+- Settings and MCP servers are admin-only. An editor can still pick an MCP server's tools in the agent form, from the server's saved address.
+
+### Security
+
+- Files attached in the chat, the Playground or `/v1` go to the agent's model provider with the message: images to models that read them, PDFs whole to models that read files. An `https` image URL sent to `/v1` is passed to the provider, which fetches it.
+- With `S3_BUCKET` set, attachments are stored in that bucket, outside the database: back it up and protect it like the database.
+- Chat messages are kept with no TTL and no redaction until the person deletes the chat, and every editor and admin can read them, with the transcripts of their runs. A line under the message box tells people so. See [SECURITY.md](SECURITY.md#the-chat-keeps-what-people-write-and-editors-can-read-it).
+
+### Upgrading
+
+- **Sign-in is required from this version on.** Before upgrading, register agentlathe at your identity provider with the redirect URI `<APP_URL>/api/auth/callback/oidc`, and set in `.env`: `AUTH_SECRET` (`openssl rand -base64 32`; compose refuses to start without it), `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `ADMIN_EMAIL`, the address that signs in as the first admin. Optional: `OIDC_PROVIDER_NAME` for the button, `AUTH_ALLOWED_DOMAINS`. Without the `OIDC_*` values the login page says what is missing and nobody can sign in.
+- **Set `APP_URL` to the exact URL people open**, `https://…` in production: sign-in redirects back to it and the session cookie is set for it.
+- **`/v1` and MCP require an API key from this version on**, as `Authorization: Bearer <key>`: every existing client gets a 401 until it sends one. Create the keys under **API keys** before upgrading clients: a service key for each integration that sends `x-subject-id` for its users, personal keys for people calling their agents from their own tools (a personal key ignores `x-subject-id`). Scripts and `curl` calls to the dashboard's `/api/*` routes now need a session cookie.
+
 ## [0.8.0] - 2026-11-28
 
 ### Added
@@ -207,7 +249,8 @@ What changed in each version of agentlathe, written for the people running an in
 
 First public release: agents defined in Postgres and exposed through an in-app Playground, an OpenAI-compatible `/v1` and one MCP endpoint per agent, with HTTP tools, MCP servers, skills, sub-agents and approval gates. Every call becomes a run you can read and annotate with fix drafts, and `/metrics` covers runs, latency, tokens and cost.
 
-[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/contedenis/agentlathe/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/contedenis/agentlathe/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/contedenis/agentlathe/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/contedenis/agentlathe/compare/v0.6.0...v0.7.0

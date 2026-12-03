@@ -14,6 +14,26 @@ import {
 } from "vitest";
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
+const caller = vi.hoisted(() => ({ role: "admin" }));
+vi.mock("@/lib/auth", () => ({
+  requireRole: async (_req: Request, minimum: string) =>
+    caller.role === "admin" || minimum !== "admin"
+      ? {
+          user: {
+            id: "00000000-0000-4000-8000-000000000001",
+            email: "admin@agentlathe.test",
+            name: "admin",
+            role: caller.role,
+            disabled: false,
+          },
+        }
+      : {
+          error: Response.json(
+            { error: `${minimum} role required` },
+            { status: 403 },
+          ),
+        },
+}));
 
 const migrationsFolder = fileURLToPath(
   new URL("../../../../packages/db/drizzle", import.meta.url),
@@ -353,7 +373,7 @@ describe("memory routes (requires Docker)", () => {
     ]);
   });
 
-  it("forgets a subject's memory and runs, and refuses a missing or overlong subject", async () => {
+  it("lets only an admin forget a subject, forgets its memory and runs, and refuses a missing or overlong subject", async () => {
     const { body: agent } = await createAgent("support", {
       type: "agent_subject",
       settings: settings(),
@@ -374,6 +394,13 @@ describe("memory routes (requires Docker)", () => {
       subjectId: "customer-7",
     });
 
+    caller.role = "editor";
+    expect(
+      (await forget.POST(jsonRequest("POST", { subjectId: "customer-7" })))
+        .status,
+    ).toBe(403);
+    caller.role = "admin";
+
     for (const subjectId of [undefined, "  ", "x".repeat(201)])
       expect(
         (await forget.POST(jsonRequest("POST", { subjectId }))).status,
@@ -387,6 +414,7 @@ describe("memory routes (requires Docker)", () => {
       memories: 1,
       runs: 1,
       transcripts: 0,
+      chats: 0,
       schedules: 0,
     });
     expect((await queries.getMemoryStore(store.id))?.partitions).toEqual([]);

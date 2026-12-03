@@ -10,6 +10,7 @@ export const SOURCE_LABEL: Record<AgentRunSource, string> = {
   v1: "API /v1",
   mcp: "MCP",
   schedule: "Scheduled",
+  chat: "Chat",
 };
 
 export const SOURCE_COLOR: Record<string, string> = {
@@ -17,6 +18,7 @@ export const SOURCE_COLOR: Record<string, string> = {
   v1: "var(--chart-2)",
   mcp: "var(--chart-3)",
   schedule: "var(--chart-5)",
+  chat: "var(--chart-4)",
 };
 
 export function sourceLabel(source: string): string {

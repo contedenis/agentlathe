@@ -672,18 +672,51 @@ describe("openAIMessagesToModelMessages", () => {
     expect(out).toEqual([{ role: "system", content: "System rules." }]);
   });
 
-  it("user content array → concatenates text parts only", () => {
+  it("user content array of text parts → concatenates them", () => {
     const out = openAIMessagesToModelMessages([
       {
         role: "user",
         content: [
           { type: "text", text: "parte1 " },
-          { type: "image_url", image_url: { url: "http://x" } },
           { type: "text", text: "parte2" },
         ],
       },
     ]);
     expect(out).toEqual([{ role: "user", content: "parte1 parte2" }]);
+  });
+
+  it("user image_url and file parts → image and file parts, in order", () => {
+    const out = openAIMessagesToModelMessages([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Look" },
+          { type: "image_url", image_url: { url: "https://x.test/a.png" } },
+          {
+            type: "file",
+            file: {
+              filename: "a.pdf",
+              file_data: "data:application/pdf;base64,JVBERi0=",
+            },
+          },
+        ],
+      },
+    ]);
+    expect(out).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Look" },
+          { type: "image", image: "https://x.test/a.png" },
+          {
+            type: "file",
+            data: "data:application/pdf;base64,JVBERi0=",
+            mediaType: "application/pdf",
+            filename: "a.pdf",
+          },
+        ],
+      },
+    ]);
   });
 
   it("assistant with tool_calls + tool result → ToolCallPart and ToolResultPart with the name resolved", () => {

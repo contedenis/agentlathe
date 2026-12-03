@@ -1,4 +1,5 @@
-import { eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { generateApiKeyToken } from "./api-key-tokens";
 import { isMain } from "./cli-entry";
 import { db } from "./client";
 import {
@@ -10,6 +11,7 @@ import {
 import { applyMemoryOps } from "./memory";
 import { agentAskToolName, agentSlug } from "./naming";
 import {
+  agentChatGroups,
   agentCriteria,
   agentKnowledge,
   agentMcpTools,
@@ -17,6 +19,8 @@ import {
   agentSubAgents,
   agents,
   agentTools,
+  apiKeyAgents,
+  apiKeys,
   knowledgeCollections,
   knowledgeDocuments,
   knowledgeFiles,
@@ -25,11 +29,13 @@ import {
   schedules,
   skills,
   tools,
+  userGroups,
 } from "./schema";
 
 const APP_URL = process.env.APP_URL ?? "http://localhost:3000";
 const ECHO = "https://httpbingo.org/post";
 const MARKER = "General orchestrator";
+const SELF_MCP = "agentlathe local";
 const SEED_MODEL = process.env.SEED_MODEL;
 
 const SKILLS = [
@@ -562,6 +568,87 @@ async function seedDemoScript() {
   );
 }
 
+async function seedDemoMcpKey() {
+  const [server] = await db
+    .select({ id: mcpServers.id })
+    .from(mcpServers)
+    .where(and(eq(mcpServers.name, SELF_MCP), isNull(mcpServers.authConfig)));
+  const [writer] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(eq(agents.name, "Response writer"));
+  if (!server || !writer) return;
+
+  const { token, tokenHash, tokenPrefix } = generateApiKeyToken();
+  await db.transaction(async (tx) => {
+    const [key] = await tx
+      .insert(apiKeys)
+      .values({
+        name: `Demo: the "${SELF_MCP}" MCP server`,
+        kind: "service",
+        tokenHash,
+        tokenPrefix,
+      })
+      .returning({ id: apiKeys.id });
+    await tx
+      .insert(apiKeyAgents)
+      .values({ apiKeyId: key.id, agentId: writer.id });
+    await tx
+      .update(mcpServers)
+      .set({ authConfig: { headers: { Authorization: `Bearer ${token}` } } })
+      .where(eq(mcpServers.id, server.id));
+  });
+  console.log(
+    `seed-demo: a service key for Response writer, stored in the "${SELF_MCP}" MCP server so Support coordinator can call it; revoke it on API keys if you do not want it.`,
+  );
+}
+
+const CHAT_GROUP = "Support team";
+const CHAT_AGENTS = [
+  { agent: MARKER, access: "everyone", showReasoning: false },
+  { agent: "Support coordinator", access: "groups", showReasoning: true },
+] as const;
+
+async function seedDemoChat() {
+  const [group] = await db
+    .select({ id: userGroups.id })
+    .from(userGroups)
+    .where(eq(userGroups.name, CHAT_GROUP));
+  if (group) return;
+  const rows = await db
+    .select({ id: agents.id, name: agents.name })
+    .from(agents)
+    .where(
+      inArray(
+        agents.name,
+        CHAT_AGENTS.map((entry) => entry.agent),
+      ),
+    );
+  const agentOf = new Map(rows.map((row) => [row.name, row.id]));
+  if (agentOf.size < CHAT_AGENTS.length) return;
+
+  await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(userGroups)
+      .values({ name: CHAT_GROUP })
+      .returning({ id: userGroups.id });
+    for (const { agent, access, showReasoning } of CHAT_AGENTS) {
+      const agentId = agentOf.get(agent) as string;
+      await tx
+        .update(agents)
+        .set({ chatAccess: access, showReasoning })
+        .where(and(eq(agents.id, agentId), eq(agents.chatAccess, "none")));
+      if (access === "groups")
+        await tx
+          .insert(agentChatGroups)
+          .values({ agentId, groupId: created.id });
+    }
+  });
+  console.log(
+    `seed-demo: ${MARKER} is in the chat for everyone, and Support coordinator, which shows its reasoning, for the "${CHAT_GROUP}" group, which has no members yet: add people on Users.`,
+  );
+}
+
 export async function seedDemo() {
   const [existing] = await db
     .select({ id: agents.id })
@@ -575,6 +662,8 @@ export async function seedDemo() {
     await seedDemoExamples();
     await seedDemoKnowledge();
     await seedDemoScript();
+    await seedDemoChat();
+    await seedDemoMcpKey();
     return;
   }
 
@@ -626,7 +715,7 @@ export async function seedDemo() {
     const [selfMcp] = await tx
       .insert(mcpServers)
       .values({
-        name: "agentlathe local",
+        name: SELF_MCP,
         serverUrl: `${APP_URL}/mcp/agents/${writerId}`,
       })
       .returning();
@@ -693,6 +782,8 @@ export async function seedDemo() {
   await seedDemoExamples();
   await seedDemoKnowledge();
   await seedDemoScript();
+  await seedDemoChat();
+  await seedDemoMcpKey();
 }
 
 if (isMain(import.meta.url)) {

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { adminFetch, serviceApiKey } from "./admin-fetch";
 import { APP_PORT } from "./port.mjs";
 import { stackPool } from "./stack-db";
 
@@ -13,11 +14,16 @@ const SUBJECT = `e2e-customer-${STAMP}`;
 
 let agentId = "";
 let slug = "";
+let apiKey = "";
 
 async function ask(content: string, headers: Record<string, string> = {}) {
   const response = await fetch(`${BASE_URL}/v1/chat/completions`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      ...headers,
+    },
     body: JSON.stringify({
       model: slug,
       messages: [{ role: "user", content }],
@@ -40,7 +46,7 @@ async function query<T>(sql: string, values: unknown[]): Promise<T[]> {
 }
 
 test.beforeAll(async () => {
-  const response = await fetch(`${BASE_URL}/api/agents`, {
+  const response = await adminFetch(`${BASE_URL}/api/agents`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -63,6 +69,7 @@ test.beforeAll(async () => {
     id: string;
     slug: string;
   });
+  apiKey = await serviceApiKey(agentId);
 });
 
 test.describe("memory", () => {

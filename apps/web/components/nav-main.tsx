@@ -1,5 +1,6 @@
 "use client";
 
+import type { UserRole } from "@agentlathe/db/constants";
 import {
   BookOpen,
   Bot,
@@ -8,12 +9,15 @@ import {
   ChartNoAxesColumn,
   ChevronRight,
   Home,
+  KeyRound,
   Library,
   type LucideIcon,
+  MessageCircle,
   MessagesSquare,
   Plug,
   Settings,
   Sparkles,
+  UsersRound,
   Wrench,
 } from "lucide-react";
 import Link from "next/link";
@@ -31,11 +35,14 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { canAccess } from "@/lib/auth-policy";
 import { cn } from "@/lib/utils";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
 const HOME: NavItem = { href: "/", label: "Home", icon: Home };
+
+const CHAT: NavItem = { href: "/chat", label: "Chat", icon: MessageCircle };
 
 const BUILD: NavItem[] = [
   { href: "/agents", label: "Agents", icon: Bot },
@@ -60,6 +67,14 @@ const SETTINGS: NavItem = {
   label: "Settings",
   icon: Settings,
 };
+
+const API_KEYS: NavItem = {
+  href: "/api-keys",
+  label: "API keys",
+  icon: KeyRound,
+};
+
+const USERS: NavItem = { href: "/users", label: "Users", icon: UsersRound };
 
 const GUIDE: NavItem = { href: "/guide", label: "Guide", icon: BookOpen };
 
@@ -108,10 +123,13 @@ function NavItems({ items, pathname }: { items: NavItem[]; pathname: string }) {
   );
 }
 
-export function NavMain() {
+export function NavMain({ userRole }: { userRole: UserRole }) {
   const pathname = usePathname();
+  const visible = (items: NavItem[]) =>
+    items.filter((item) => canAccess(userRole, item.href));
+  const library = visible(LIBRARY);
   const [libraryOpen, setLibraryOpen] = useState(true);
-  const inLibrary = LIBRARY.some((item) => isActive(pathname, item.href));
+  const inLibrary = library.some((item) => isActive(pathname, item.href));
 
   useEffect(() => {
     setLibraryOpen(window.localStorage.getItem(LIBRARY_OPEN_KEY) !== "false");
@@ -125,7 +143,7 @@ export function NavMain() {
   return (
     <nav aria-label="Main" className="flex flex-1 flex-col">
       <SidebarGroup className="pb-0">
-        <NavItems items={[HOME]} pathname={pathname} />
+        <NavItems items={[HOME, CHAT]} pathname={pathname} />
       </SidebarGroup>
       <SidebarGroup className="pb-0">
         <SidebarGroupLabel className={LABEL_CLASS}>Build</SidebarGroupLabel>
@@ -150,7 +168,7 @@ export function NavMain() {
           )}
         </SidebarGroupLabel>
         <CollapsibleContent>
-          <NavItems items={LIBRARY} pathname={pathname} />
+          <NavItems items={library} pathname={pathname} />
         </CollapsibleContent>
       </Collapsible>
       <SidebarGroup>
@@ -158,7 +176,10 @@ export function NavMain() {
         <NavItems items={REVIEW} pathname={pathname} />
       </SidebarGroup>
       <SidebarGroup className="mt-auto">
-        <NavItems items={[GUIDE, SETTINGS]} pathname={pathname} />
+        <NavItems
+          items={visible([GUIDE, API_KEYS, USERS, SETTINGS])}
+          pathname={pathname}
+        />
       </SidebarGroup>
     </nav>
   );

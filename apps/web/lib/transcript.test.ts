@@ -23,6 +23,25 @@ describe("toTranscriptMessages — one review shape for three transports", () =>
     });
   });
 
+  it("keeps a model message's reasoning as a reasoning part", () => {
+    const [message] = toTranscriptMessages(
+      [
+        {
+          role: "assistant",
+          content: [
+            { type: "reasoning", text: "Check the policy first." },
+            { type: "text", text: "Yes." },
+          ],
+        },
+      ],
+      "out",
+    );
+    expect(message.parts).toEqual([
+      { type: "reasoning", text: "Check the policy first." },
+      { type: "text", text: "Yes." },
+    ]);
+  });
+
   it("keeps provided ids and synthesizes positional ids otherwise", () => {
     const messages = toTranscriptMessages(
       [
@@ -190,6 +209,35 @@ describe("toTranscriptMessages — one review shape for three transports", () =>
 });
 
 describe("toTranscriptMessages — OpenAI chat histories stored by /v1", () => {
+  it("turns image_url and file parts into file parts that keep their link", () => {
+    const [message] = toTranscriptMessages(
+      [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Compare" },
+            { type: "image_url", image_url: { url: "https://x.test/a.png" } },
+            {
+              type: "file",
+              file: { filename: "a.pdf", file_data: "/api/attachments/abc" },
+            },
+          ],
+        },
+      ],
+      "in",
+    );
+    expect(message.parts).toEqual([
+      { type: "text", text: "Compare" },
+      { type: "file", mediaType: "image/*", url: "https://x.test/a.png" },
+      {
+        type: "file",
+        mediaType: "application/octet-stream",
+        url: "/api/attachments/abc",
+        filename: "a.pdf",
+      },
+    ]);
+  });
+
   const history = [
     { role: "developer", content: "You are support." },
     { role: "user", content: "where is order 7?" },

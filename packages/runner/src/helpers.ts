@@ -16,6 +16,7 @@ const openrouter = createOpenAICompatible({
   name: "openrouter",
   apiKey: process.env.PROVIDER_API_KEY,
   baseURL: PROVIDER_BASE_URL,
+  supportedUrls: () => ({ "image/*": [/^https:\/\//] }),
 });
 
 export function buildProvider(model: string) {
@@ -68,17 +69,23 @@ export function buildAuth(authConfig: unknown): Record<string, string> {
 const OPENROUTER_MODELS_URL = `${PROVIDER_BASE_URL}/models`;
 
 interface OpenRouterModelsResponse {
-  data?: Array<{ id: string; context_length?: number }>;
+  data?: Array<{
+    id: string;
+    context_length?: number;
+    architecture?: { input_modalities?: unknown };
+  }>;
 }
+
+type ModelInfo = { contextLength?: number; inputModalities?: string[] };
 
 // A failed fetch is NOT cached: 60s cooldown, then retry.
 const MODEL_LIMITS_TTL_MS = 60 * 60 * 1000;
-let modelLimits: Record<string, number> | null = null;
+let modelLimits: Record<string, ModelInfo> | null = null;
 let modelLimitsRefresh: Promise<void> | null = null;
 let refreshAfter = 0;
 let retryAfter = 0;
 
-async function loadOpenRouterModelLimits(): Promise<Record<string, number>> {
+async function loadOpenRouterModelLimits(): Promise<Record<string, ModelInfo>> {
   // OpenRouter's /models is public, but OpenAI's and LiteLLM's require the key.
   const apiKey = process.env.PROVIDER_API_KEY;
   const res = await fetch(OPENROUTER_MODELS_URL, {
@@ -88,10 +95,20 @@ async function loadOpenRouterModelLimits(): Promise<Record<string, number>> {
   if (!res.ok)
     throw new Error(`OpenRouter models request failed: ${res.status}`);
   const body = (await res.json()) as OpenRouterModelsResponse;
-  const limits: Record<string, number> = {};
+  const limits: Record<string, ModelInfo> = {};
   for (const model of body.data ?? []) {
-    if (typeof model.context_length === "number")
-      limits[model.id] = model.context_length;
+    const modalities = model.architecture?.input_modalities;
+    limits[model.id] = {
+      contextLength:
+        typeof model.context_length === "number"
+          ? model.context_length
+          : undefined,
+      inputModalities: Array.isArray(modalities)
+        ? modalities.filter(
+            (value): value is string => typeof value === "string",
+          )
+        : undefined,
+    };
   }
   return limits;
 }
@@ -103,7 +120,7 @@ export function fallbackContextLimit(): number {
     : DEFAULT_CONTEXT_LIMIT;
 }
 
-export async function getContextLimit(model: string): Promise<number> {
+async function modelInfo(model: string): Promise<ModelInfo | undefined> {
   const now = Date.now();
   if (
     !modelLimitsRefresh &&
@@ -123,7 +140,17 @@ export async function getContextLimit(model: string): Promise<number> {
       });
   }
   if (!modelLimits) await modelLimitsRefresh;
-  return modelLimits?.[model] ?? fallbackContextLimit();
+  return modelLimits?.[model];
+}
+
+export async function getContextLimit(model: string): Promise<number> {
+  return (await modelInfo(model))?.contextLength ?? fallbackContextLimit();
+}
+
+export async function getInputModalities(
+  model: string,
+): Promise<string[] | null> {
+  return (await modelInfo(model))?.inputModalities ?? null;
 }
 
 export function __resetContextLimitCache(): void {

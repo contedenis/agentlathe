@@ -3,8 +3,18 @@ export const AGENT_RUN_SOURCES = [
   "v1",
   "mcp",
   "schedule",
+  "chat",
 ] as const;
 export type AgentRunSource = (typeof AGENT_RUN_SOURCES)[number];
+
+export const USER_ROLES = ["admin", "editor", "user", "pending"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+export const CHAT_ACCESS = ["none", "everyone", "groups"] as const;
+export type ChatAccess = (typeof CHAT_ACCESS)[number];
+
+export const API_KEY_KINDS = ["personal", "service"] as const;
+export type ApiKeyKind = (typeof API_KEY_KINDS)[number];
 
 export const AGENT_RUN_CALL_KINDS = [
   "tool",
@@ -26,6 +36,10 @@ export const FIX_DRAFT_CATEGORIES = [
 ] as const;
 
 export const FIX_DRAFT_STATUSES = ["open", "dismissed", "applied"] as const;
+
+export const RUN_FEEDBACK_RATINGS = ["up", "down"] as const;
+export type RunFeedbackRating = (typeof RUN_FEEDBACK_RATINGS)[number];
+export const RUN_FEEDBACK_COMMENT_MAX_LENGTH = 2000;
 
 export const RUN_EVALUATION_STATUSES = [
   "pass",
@@ -191,6 +205,7 @@ export const DEFAULT_TRACK_DASHBOARD_RUNS = true;
 export const DEFAULT_TRACK_V1_RUNS = false;
 export const DEFAULT_TRACK_MCP_RUNS = false;
 export const DEFAULT_TRACK_SCHEDULE_RUNS = true;
+export const DEFAULT_TRACK_CHAT_RUNS = true;
 
 // Operator-defined secrets. The app must never read this namespace for its own config.
 export const SECRET_ENV_PREFIX = "AGENTLATHE_SECRET_";

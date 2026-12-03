@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CurrentRoleProvider } from "@/components/current-role";
 import { apiRequest } from "@/lib/mutate";
 import { SkillForm } from "./skill-form";
 
@@ -12,6 +13,32 @@ afterEach(() => {
 });
 
 describe("SkillForm", () => {
+  it("shows an editor the script without letting them change or run it", () => {
+    render(
+      <CurrentRoleProvider userRole="editor">
+        <SkillForm
+          initial={{
+            id: "s1",
+            name: "Date math",
+            description: "Adds days",
+            content: "Use the script.",
+            script: "return input.days + 1;",
+            inputSchema: null,
+            needsApproval: false,
+          }}
+          onSuccess={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      </CurrentRoleProvider>,
+    );
+
+    expect(screen.getByText("return input.days + 1;")).toBeInTheDocument();
+    expect(
+      screen.getByText("Only an admin can add or change a script."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run script" })).toBeNull();
+  });
+
   it("submits the create payload with name, description and content", async () => {
     const user = userEvent.setup();
     vi.mocked(apiRequest).mockResolvedValue(undefined);

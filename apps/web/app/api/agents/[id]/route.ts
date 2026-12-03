@@ -36,8 +36,10 @@ export async function PATCH(
     mcpTools,
     memory,
     knowledge,
-    ...agentFields
+    chat,
+    ...rest
   } = parsed.data;
+  const agentFields = chat ? { ...rest, chatAccess: chat.access } : rest;
 
   if (subAgentIds?.includes(id)) {
     return Response.json(
@@ -71,6 +73,11 @@ export async function PATCH(
         mcpTools,
         memory,
         knowledge,
+        chatGroupIds: chat
+          ? chat.access === "groups"
+            ? (chat.groupIds ?? [])
+            : []
+          : undefined,
       });
       return updated;
     });

@@ -20,6 +20,7 @@ const settings: AppSettings = {
   trackV1Runs: true,
   trackMcpRuns: true,
   trackScheduleRuns: true,
+  trackChatRuns: true,
   agentRunTtlDays: 30,
   transcriptTtlDays: 7,
   judgeModel: "typesafe/jev-1.13",
