@@ -53,7 +53,7 @@ And you do not have to start from an empty form: the **builder** is a chat that 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/builder-dark.png">
-  <img alt="The builder next to the New agent form: its proposal for a support agent that must never promise a refund, with the model, three skills, a tool, the policies collection and memory, why each was chosen, what the instance does not have yet, and a Load into form button." src="docs/images/builder-light.png">
+  <img alt="The builder next to the New agent form: its proposal for a support agent that must never promise a refund, with the model, three skills, four tools and two policy collections, why each was chosen, and a Load into form button." src="docs/images/builder-light.png">
 </picture>
 
 One more thing that belongs up here: agentlathe is **built and maintained by one person**, best-effort, with no support channel — read [Project status](#project-status) before you build anything on it.
