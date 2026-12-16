@@ -6,16 +6,11 @@ import {
   type UIMessage,
 } from "@agentlathe/runner/chat-ui";
 import { useChat } from "@ai-sdk/react";
-import { PlusIcon, SendIcon, SquareIcon, XIcon } from "lucide-react";
+import { PlusIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Composer } from "@/components/ai-elements/composer";
 import {
   Conversation,
   ConversationContent,
@@ -41,7 +36,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Textarea } from "@/components/ui/textarea";
 import {
   type AgentChanges,
   type AgentDraft,
@@ -271,13 +265,6 @@ export function BuilderPanel({
     setInput("");
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      handleSend();
-    }
-  }
-
   function loadAgent(draft: AgentDraft, notes: AddressedNote[] = []) {
     if (onLoadAgent(draft, notes)) onOpenChange(false);
   }
@@ -505,46 +492,28 @@ export function BuilderPanel({
                 </Alert>
               )}
 
-              <div className="flex items-end gap-2">
-                <Textarea
-                  aria-label="Message to the builder"
-                  value={input}
-                  onChange={(event) => setInput(event.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder={
-                    agent
-                      ? "Improve it from the open notes on its runs…"
-                      : "An agent that triages support tickets and drafts a reply…"
-                  }
-                  rows={2}
-                  className="min-h-0 flex-1 resize-none"
-                />
-                {isBusy ? (
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label="Stop"
-                    onClick={() => stop()}
-                  >
-                    <SquareIcon />
-                  </Button>
-                ) : (
-                  <Button
-                    size="icon"
-                    aria-label="Send"
-                    disabled={!input.trim()}
-                    onClick={handleSend}
-                  >
-                    <SendIcon />
-                  </Button>
-                )}
-              </div>
-              <p className="text-[11.5px] text-muted-foreground">
-                {agent
-                  ? "This agent's configuration, and the notes, verdicts and runs the builder reads, are sent to the builder's model with the names and descriptions of what this instance has."
-                  : "Names and descriptions of what this instance has are sent to the builder's model."}{" "}
-                Conversations are not recorded.
-              </p>
+              <Composer
+                label="Message to the builder"
+                value={input}
+                onChange={setInput}
+                onSubmit={handleSend}
+                onStop={() => stop()}
+                busy={isBusy}
+                canSubmit={!isBusy && input.trim().length > 0}
+                placeholder={
+                  agent
+                    ? "Improve it from the open notes on its runs…"
+                    : "An agent that triages support tickets and drafts a reply…"
+                }
+                footnote={
+                  <>
+                    {agent
+                      ? "This agent's configuration, and the notes, verdicts and runs the builder reads, are sent to the builder's model with the names and descriptions of what this instance has."
+                      : "Names and descriptions of what this instance has are sent to the builder's model."}{" "}
+                    Conversations are not recorded.
+                  </>
+                }
+              />
             </div>
           ) : (
             <div className="p-4 text-sm">

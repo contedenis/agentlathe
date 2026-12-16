@@ -14,6 +14,7 @@ export function Composer({
   canSubmit,
   disabled = false,
   placeholder,
+  label = "Message",
   attachments,
   tools,
   footnote,
@@ -27,6 +28,7 @@ export function Composer({
   canSubmit: boolean;
   disabled?: boolean;
   placeholder: string;
+  label?: string;
   attachments?: ReactNode;
   tools?: ReactNode;
   footnote?: ReactNode;
@@ -53,7 +55,7 @@ export function Composer({
       >
         {attachments}
         <textarea
-          aria-label="Message"
+          aria-label={label}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}

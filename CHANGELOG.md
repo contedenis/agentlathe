@@ -33,6 +33,7 @@ What changed in each version of agentlathe, written for the people running an in
 - **API keys** shows admins who made each service key.
 - Only an admin can add, change or test-run a skill's script; editors see it read-only and can still attach the skill to an agent.
 - Settings and MCP servers are admin-only. An editor can still pick an MCP server's tools in the agent form, from the server's saved address.
+- The builder's message box is the same as the chat's and the Playground's: one rounded box that grows with the text, with the send button inside it.
 
 ### Security
 
