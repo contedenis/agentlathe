@@ -34,6 +34,11 @@ const PASSAGES = [
   "Report a lost laptop within four hours.",
   "Bereavement leave is up to five paid days.",
   "Customer data leaks go to the privacy team within 24 hours.",
+  "Remote work from another country needs approval from HR.",
+  "Annual leave requests go to your manager two weeks ahead.",
+  "Passwords are changed when a device is replaced.",
+  "Visitors sign in at the front desk.",
+  "Training courses are paid after the first three months.",
 ];
 
 let provider: Server;
@@ -205,7 +210,7 @@ describe("knowledge search (requires Docker)", () => {
     await new Promise<void>((resolve) => provider.close(() => resolve()));
   });
 
-  it("returns the same five closest passages with and without pgvector, from the agent's collections and the current model only", async () => {
+  it("returns the same ten closest passages with and without pgvector, from the agent's collections and the current model only", async () => {
     const results = [];
     const probe = new Pool({
       connectionString: containers[0].getConnectionUri(),
@@ -223,7 +228,7 @@ describe("knowledge search (requires Docker)", () => {
     const [withVector, plain] = results;
 
     expect(withVector).toEqual(plain);
-    expect(withVector).toHaveLength(5);
+    expect(withVector).toHaveLength(10);
     expect(withVector[0]).toEqual({
       collection: "Policies",
       document: "policies.md",

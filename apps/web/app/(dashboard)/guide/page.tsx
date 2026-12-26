@@ -419,7 +419,7 @@ export default function GuidePage() {
           rows={[
             [
               "Search",
-              "The agent gets a search tool and calls it when it needs to. It gets the five passages closest in meaning to its query.",
+              "The agent gets a search tool and calls it when it needs to. It gets the ten passages closest in meaning to its query.",
               "Large collections, where only a small part matters to each question",
             ],
             [

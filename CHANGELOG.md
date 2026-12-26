@@ -4,6 +4,10 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+### Changed
+
+- Each knowledge search returns the ten closest passages instead of five, so the one with the answer is more likely to be among them. Each search puts about 1,000 more tokens in the model's context.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added
