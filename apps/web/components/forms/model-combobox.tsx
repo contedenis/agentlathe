@@ -40,7 +40,10 @@ export function ModelCombobox({
     <Combobox
       items={visible.map((model) => model.id)}
       inputValue={value}
-      onInputValueChange={onChange}
+      onInputValueChange={(next, { reason }) => {
+        if (reason === "input-change" || reason === "item-press")
+          onChange(next);
+      }}
       openOnInputClick
     >
       <ComboboxInput
