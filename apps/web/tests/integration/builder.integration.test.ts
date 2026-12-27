@@ -277,4 +277,22 @@ describe("agent builder (requires Docker)", () => {
     const invalid = await chat({ messages: [userMessage], agentId: "nope" });
     expect(invalid.status).toBe(400);
   });
+
+  it("accepts a conversation with an answer that never started", async () => {
+    await dbModule.setSettings({ builderModel: "vendor/model" });
+    const res = await chat({
+      messages: [
+        userMessage,
+        { id: "a1", role: "assistant", parts: [] },
+        { ...userMessage, id: "u2" },
+      ],
+      agentId: randomUUID(),
+    });
+    expect(res.status).toBe(404);
+
+    const empty = await chat({
+      messages: [{ id: "u1", role: "user", parts: [] }],
+    });
+    expect(empty.status).toBe(400);
+  });
 });

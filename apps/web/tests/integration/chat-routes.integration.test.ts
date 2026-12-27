@@ -536,6 +536,53 @@ describe("chat routes against a scripted provider (requires Docker)", () => {
     }
   });
 
+  it("goes on after a turn that failed before it answered anything", async () => {
+    const ana = await createUser("ana-failed@chat.test", "user");
+    const agent = await createAgent("Failing", "everyone");
+    const { id: chatId } = await (await newChat(ana.cookie, agent.id)).json();
+
+    reply = async (res) => {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "model is down" } }));
+    };
+    await (await ask(chatId, ana.cookie, "First try")).text();
+    await vi.waitFor(async () => {
+      expect(await messagesOf(chatId)).toHaveLength(2);
+    });
+
+    reply = streamText(["Back again."]);
+    const res = await ask(chatId, ana.cookie, "Second try");
+    expect(res.status).toBe(200);
+    await res.text();
+    await vi.waitFor(async () => {
+      expect(JSON.stringify(await messagesOf(chatId))).toContain("Back again.");
+    });
+    expect(providerBodies.at(-1)).toContain("First try");
+  });
+
+  it("goes on in the Playground after an answer that never started", async () => {
+    const editor = await createUser("playground-failed@chat.test", "editor");
+    const agent = await createAgent("Failing bench", "none");
+    const user = (text: string) => ({
+      id: crypto.randomUUID(),
+      role: "user",
+      parts: [{ type: "text", text }],
+    });
+    reply = streamText(["Back again."]);
+    const res = await playgroundRoute.POST(
+      post(`http://test/api/agents/${agent.id}/chat`, editor.cookie, {
+        messages: [
+          user("First try"),
+          { id: crypto.randomUUID(), role: "assistant", parts: [] },
+          user("Second try"),
+        ],
+      }),
+      { params: Promise.resolve({ id: agent.id }) },
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("Back again.");
+  });
+
   it("answers an edited last message again, and refuses to rewrite an older one", async () => {
     const ana = await createUser("ana6@chat.test", "user");
     const agent = await createAgent("Editor", "everyone");

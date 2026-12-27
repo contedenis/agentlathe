@@ -28,6 +28,13 @@ export async function parseBody<T>(
   return { data: result.data };
 }
 
+export function dropEmptyMessages<T>(messages: T[]): T[] {
+  return messages.filter((message) => {
+    const parts = (message as { parts?: unknown } | null)?.parts;
+    return !Array.isArray(parts) || parts.length > 0;
+  });
+}
+
 function hostOf(serverUrl: string): string {
   try {
     return new URL(serverUrl).host;

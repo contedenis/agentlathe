@@ -2,7 +2,7 @@ import { getSettings } from "@agentlathe/db";
 import { safeValidateUIMessages, type UIMessage } from "@agentlathe/runner";
 import { streamBuilderForUI } from "@agentlathe/runner/builder";
 import { z } from "zod";
-import { isUuid, parseBody } from "@/lib/api-helpers";
+import { dropEmptyMessages, isUuid, parseBody } from "@/lib/api-helpers";
 import { loadAgentContext } from "@/lib/builder/agent-context";
 import { loadBuilderCatalog } from "@/lib/builder/catalog";
 import { builderInstructions } from "@/lib/builder/instructions";
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   const { agentId } = parsed.data;
 
   const validated = await safeValidateUIMessages({
-    messages: parsed.data.messages,
+    messages: dropEmptyMessages(parsed.data.messages),
   });
   if (!validated.success)
     return Response.json(

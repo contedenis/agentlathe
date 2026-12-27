@@ -8,7 +8,7 @@ import {
 } from "@agentlathe/runner";
 import { z } from "zod";
 import { applyDraft, DRAFT_CONFLICT, getDraftState } from "@/lib/agent-drafts";
-import { isUuid, parseBody } from "@/lib/api-helpers";
+import { dropEmptyMessages, isUuid, parseBody } from "@/lib/api-helpers";
 import { blobShaFrom } from "@/lib/attachment-policy";
 import { fileParts, resolveBlobAttachments } from "@/lib/attachments";
 import { getSessionUser } from "@/lib/auth";
@@ -34,7 +34,7 @@ export async function POST(
   if ("error" in parsed) return parsed.error;
 
   const validated = await safeValidateUIMessages({
-    messages: parsed.data.messages,
+    messages: dropEmptyMessages(parsed.data.messages),
   });
   if (!validated.success)
     return Response.json(

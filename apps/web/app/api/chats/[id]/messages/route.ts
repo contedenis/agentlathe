@@ -7,7 +7,7 @@ import {
   type UIMessage,
 } from "@agentlathe/runner";
 import { z } from "zod";
-import { isUuid, parseBody } from "@/lib/api-helpers";
+import { dropEmptyMessages, isUuid, parseBody } from "@/lib/api-helpers";
 import {
   attachmentsBelongToChat,
   resolveChatAttachments,
@@ -67,7 +67,7 @@ export async function POST(
   const parsed = await parseBody(req, bodySchema);
   if ("error" in parsed) return parsed.error;
 
-  const history = await listChatMessages(chat.id);
+  const history = dropEmptyMessages(await listChatMessages(chat.id));
   const incoming = parsed.data.message as UIMessage;
   const validated = await safeValidateUIMessages({
     messages: [...history, incoming],
