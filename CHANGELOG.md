@@ -4,6 +4,8 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
 ### Added
 
 - **Drafts.** Changes to an agent's prompt, model, max steps, skills, tools, sub-agents and knowledge are now a draft: you talk to it next to the editor while people keep getting the published agent in the chat, `/v1`, MCP and schedules. **Review and publish** shows what changes, removed approvals first, and applies it for everyone. An agent has one draft, shared by its editors. Draft runs have the source **Draft**, use the agent's real tools, save nothing to memory, and stay out of the metrics and automatic evaluation.
@@ -284,7 +286,8 @@ What changed in each version of agentlathe, written for the people running an in
 
 First public release: agents defined in Postgres and exposed through an in-app Playground, an OpenAI-compatible `/v1` and one MCP endpoint per agent, with HTTP tools, MCP servers, skills, sub-agents and approval gates. Every call becomes a run you can read and annotate with fix drafts, and `/metrics` covers runs, latency, tokens and cost.
 
-[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/contedenis/agentlathe/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/contedenis/agentlathe/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/contedenis/agentlathe/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/contedenis/agentlathe/compare/v0.7.0...v0.7.1
