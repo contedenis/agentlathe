@@ -25,6 +25,7 @@ What changed in each version of agentlathe, written for the people running an in
 
 - `/v1` answered with an error to any request that carried a `system` or `developer` message, as most OpenAI clients send. They now reach the model after the agent's own prompt.
 - An agent's **Model** field lost its value when you opened it and clicked away, and a typed model that is not in the catalog when you left the field.
+- A Playground turn that failed had no link to its run.
 - Changing tabs on an agent's page while it was refreshing, as right after saving, could reload the page and lose the Playground conversation.
 - An agent called over MCP that paused for an approval after calling other tools forgot those calls when it went on.
 

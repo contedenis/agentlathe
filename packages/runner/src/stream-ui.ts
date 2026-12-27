@@ -238,7 +238,8 @@ export async function streamAgentForUI(
     const stream = createUIMessageStream<AgentUIMessage>({
       execute: async ({ writer }) => {
         const chunks = agentStream as ReadableStream<AgentUIMessageChunk>;
-        writer.merge(
+        const failures: AgentUIMessageChunk[] = [];
+        const reader = (
           toolActivity
             ? chunks.pipeThrough(
                 hideWorkingMaterial(
@@ -247,10 +248,21 @@ export async function streamAgentForUI(
                   showReasoning,
                 ),
               )
-            : chunks,
-        );
+            : chunks
+        ).getReader();
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value.type === "error") failures.push(value);
+            else writer.write(value);
+          }
+        } catch {
+          failures.push({ type: "error", errorText: "An error occurred." });
+        }
         const id = await runId;
         if (id) writer.write({ type: "data-run", data: { runId: id } });
+        for (const failure of failures) writer.write(failure);
         if (timeout.aborted)
           writer.write({
             type: "error",

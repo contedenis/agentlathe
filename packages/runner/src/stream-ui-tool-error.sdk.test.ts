@@ -152,6 +152,44 @@ describe("Playground tool errors, against the real SDK", () => {
     );
   });
 
+  it("sends the run id before the failure, where a client stops reading", async () => {
+    const model = new MockLanguageModelV4({
+      doStream: [failingTurn(new Error("provider is down"))] as never,
+    });
+    vi.mocked(buildProvider).mockReturnValue(model as never);
+
+    const response = await streamAgentForUI(agent, [userMessage], {
+      onRunEnd: async () => "run-1",
+    });
+    const body = await response.text();
+
+    expect(body.indexOf("run-1")).toBeGreaterThan(-1);
+    expect(body.indexOf("run-1")).toBeLessThan(
+      body.indexOf("An error occurred."),
+    );
+  });
+
+  it("ends the response, with the run id, when the turn could not be stored", async () => {
+    vi.mocked(buildProvider).mockReturnValue(
+      new MockLanguageModelV4({
+        doStream: [textTurn("Hi.")] as never,
+      }) as never,
+    );
+
+    const response = await streamAgentForUI(agent, [userMessage], {
+      onRunEnd: async () => "run-1",
+      onTranscript: async () => {
+        throw new Error("the chat is gone");
+      },
+    });
+    const body = await response.text();
+
+    expect(body.indexOf("run-1")).toBeGreaterThan(-1);
+    expect(body.indexOf("run-1")).toBeLessThan(
+      body.indexOf("An error occurred."),
+    );
+  });
+
   it("still records a provider failure as the run's error and masks it in the stream", async () => {
     const providerError = new Error("provider exploded");
     vi.mocked(buildProvider).mockReturnValue(
