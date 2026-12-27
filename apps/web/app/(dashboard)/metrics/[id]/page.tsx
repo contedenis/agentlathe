@@ -117,13 +117,6 @@ export default async function AgentMetricsPage({
         >
           View agent
         </Link>
-        <span className="text-faint">·</span>
-        <Link
-          href={`/agents/${agent.id}/edit`}
-          className="text-muted-foreground hover:text-foreground"
-        >
-          Edit configuration
-        </Link>
       </div>
 
       {totals.runs === 0 ? (

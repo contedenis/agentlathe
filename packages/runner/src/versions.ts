@@ -194,7 +194,10 @@ export async function computeAgentVersion(
   return { snapshot, hash: hashSnapshot(snapshot) };
 }
 
-async function loadConfig(agentId: string): Promise<AgentConfig> {
+async function loadConfig(
+  agentId: string,
+  row?: AgentRow,
+): Promise<AgentConfig> {
   const [
     agent,
     skills,
@@ -204,13 +207,13 @@ async function loadConfig(agentId: string): Promise<AgentConfig> {
     memoryStores,
     knowledge,
   ] = await Promise.all([
-    loadAgentConfig(agentId),
-    loadSkills(agentId),
-    loadHttpToolRows(agentId),
-    loadMcpServers(agentId),
-    loadSubAgents(agentId),
+    row ?? loadAgentConfig(agentId),
+    loadSkills(agentId, row?.links),
+    loadHttpToolRows(agentId, row?.links),
+    loadMcpServers(agentId, row?.links),
+    loadSubAgents(agentId, row?.links),
     loadMemoryStores(agentId),
-    loadKnowledgeCollections(agentId),
+    loadKnowledgeCollections(agentId, row?.links),
   ]);
   return {
     agent,
@@ -223,8 +226,13 @@ async function loadConfig(agentId: string): Promise<AgentConfig> {
   };
 }
 
-export async function resolveAgentVersion(agentId: string): Promise<string> {
-  const { snapshot, hash } = await computeAgentVersion(agentId, loadConfig);
+export async function resolveAgentVersion(
+  agentId: string,
+  row?: AgentRow,
+): Promise<string> {
+  const { snapshot, hash } = await computeAgentVersion(agentId, (id) =>
+    loadConfig(id, id === agentId ? row : undefined),
+  );
 
   const [inserted] = await db
     .insert(agentVersions)

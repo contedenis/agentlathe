@@ -33,7 +33,7 @@ export async function generateWithApprovals(
     onStats?: (stats: AgentRunStats) => void;
     run?: RunContext;
   } = {},
-): Promise<{ text: string; stats: AgentRunStats }> {
+): Promise<{ text: string; output: ModelMessage[]; stats: AgentRunStats }> {
   const {
     askApproval,
     headlessApproval = buildHeadlessToolApproval,
@@ -63,6 +63,7 @@ export async function generateWithApprovals(
   });
 
   let messages: ModelMessage[] = [{ role: "user", content: message }];
+  const output: ModelMessage[] = [];
   const denied = new Set<string>();
   const deniedCalls: AgentRunStats["calls"] = [];
   let approvalsGranted = 0;
@@ -89,12 +90,13 @@ export async function generateWithApprovals(
           report(`Executing ${toolCall.toolName}`),
       });
       stepsUsed = ownSteps();
+      output.push(...result.responseMessages);
 
       const requests = result.content
         .filter((part) => part.type === "tool-approval-request")
         .filter((part) => !part.isAutomatic);
       if (requests.length === 0)
-        return { text: result.text, stats: finalStats() };
+        return { text: result.text, output, stats: finalStats() };
 
       const decisions = await Promise.all(
         requests.map(async (request) => {
@@ -128,7 +130,7 @@ export async function generateWithApprovals(
 
       messages = [
         ...messages,
-        ...result.response.messages,
+        ...result.responseMessages,
         { role: "tool", content: decisions } as ModelMessage,
       ];
     }

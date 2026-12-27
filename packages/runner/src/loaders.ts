@@ -1,4 +1,5 @@
 import {
+  type AgentLinks,
   agentKnowledge,
   agentMcpTools,
   agentSkills,
@@ -13,9 +14,9 @@ import {
   memoryStores,
   skills,
 } from "@agentlathe/db";
-import { and, asc, eq, or } from "drizzle-orm";
+import { and, asc, eq, inArray, or } from "drizzle-orm";
 
-export type AgentRow = typeof agents.$inferSelect;
+export type AgentRow = typeof agents.$inferSelect & { links?: AgentLinks };
 
 export type SkillRow = {
   id: string;
@@ -76,8 +77,11 @@ export async function loadAgentConfig(agentId: string): Promise<AgentRow> {
   return agent;
 }
 
-export async function loadSkills(agentId: string): Promise<SkillRow[]> {
-  return db
+export async function loadSkills(
+  agentId: string,
+  links?: AgentLinks,
+): Promise<SkillRow[]> {
+  const query = db
     .select({
       id: skills.id,
       name: skills.name,
@@ -87,9 +91,16 @@ export async function loadSkills(agentId: string): Promise<SkillRow[]> {
       inputSchema: skills.inputSchema,
       needsApproval: skills.needsApproval,
     })
-    .from(agentSkills)
-    .innerJoin(skills, eq(agentSkills.skillId, skills.id))
-    .where(and(eq(agentSkills.agentId, agentId), eq(skills.isActive, true)));
+    .from(skills);
+  return links
+    ? query.where(
+        and(inArray(skills.id, links.skillIds), eq(skills.isActive, true)),
+      )
+    : query
+        .innerJoin(agentSkills, eq(agentSkills.skillId, skills.id))
+        .where(
+          and(eq(agentSkills.agentId, agentId), eq(skills.isActive, true)),
+        );
 }
 
 export type MemoryStoreRow = {
@@ -137,38 +148,77 @@ export async function loadMemoryStores(
     .slice(0, 1);
 }
 
-export async function loadSubAgents(parentId: string): Promise<SubAgentRow[]> {
-  return db
+export async function loadSubAgents(
+  parentId: string,
+  links?: AgentLinks,
+): Promise<SubAgentRow[]> {
+  const query = db
     .select({
       id: agents.id,
       name: agents.name,
       slug: agents.slug,
       description: agents.description,
     })
-    .from(agentSubAgents)
-    .innerJoin(agents, eq(agentSubAgents.childId, agents.id))
-    .where(
-      and(eq(agentSubAgents.parentId, parentId), eq(agents.isActive, true)),
-    );
+    .from(agents);
+  return links
+    ? query.where(
+        and(inArray(agents.id, links.subAgentIds), eq(agents.isActive, true)),
+      )
+    : query
+        .innerJoin(agentSubAgents, eq(agentSubAgents.childId, agents.id))
+        .where(
+          and(eq(agentSubAgents.parentId, parentId), eq(agents.isActive, true)),
+        );
 }
 
-export async function loadMcpServers(
-  agentId: string,
-): Promise<McpServerGroup[]> {
-  const rows = await db
+async function loadDraftMcpRows(links: AgentLinks) {
+  const servers = await db
     .select({
       id: mcpServers.id,
       name: mcpServers.name,
       serverUrl: mcpServers.serverUrl,
       authConfig: mcpServers.authConfig,
-      toolName: agentMcpTools.toolName,
-      needsApproval: agentMcpTools.needsApproval,
     })
-    .from(agentMcpTools)
-    .innerJoin(mcpServers, eq(agentMcpTools.serverId, mcpServers.id))
+    .from(mcpServers)
     .where(
-      and(eq(agentMcpTools.agentId, agentId), eq(mcpServers.isActive, true)),
+      and(
+        inArray(
+          mcpServers.id,
+          links.mcpTools.map((tool) => tool.serverId),
+        ),
+        eq(mcpServers.isActive, true),
+      ),
     );
+  return links.mcpTools.flatMap(({ serverId, toolName, needsApproval }) =>
+    servers
+      .filter((server) => server.id === serverId)
+      .map((server) => ({ ...server, toolName, needsApproval })),
+  );
+}
+
+export async function loadMcpServers(
+  agentId: string,
+  links?: AgentLinks,
+): Promise<McpServerGroup[]> {
+  const rows = links
+    ? await loadDraftMcpRows(links)
+    : await db
+        .select({
+          id: mcpServers.id,
+          name: mcpServers.name,
+          serverUrl: mcpServers.serverUrl,
+          authConfig: mcpServers.authConfig,
+          toolName: agentMcpTools.toolName,
+          needsApproval: agentMcpTools.needsApproval,
+        })
+        .from(agentMcpTools)
+        .innerJoin(mcpServers, eq(agentMcpTools.serverId, mcpServers.id))
+        .where(
+          and(
+            eq(agentMcpTools.agentId, agentId),
+            eq(mcpServers.isActive, true),
+          ),
+        );
 
   const byServer = new Map<string, McpServerGroup>();
   for (const row of rows) {
@@ -199,7 +249,26 @@ export type KnowledgeCollectionRow = {
 
 export async function loadKnowledgeCollections(
   agentId: string,
+  links?: AgentLinks,
 ): Promise<KnowledgeCollectionRow[]> {
+  if (links) {
+    const modes = new Map(
+      links.knowledge.map((link) => [link.collectionId, link.mode]),
+    );
+    const collections = await db
+      .select({
+        id: knowledgeCollections.id,
+        name: knowledgeCollections.name,
+        description: knowledgeCollections.description,
+      })
+      .from(knowledgeCollections)
+      .where(inArray(knowledgeCollections.id, [...modes.keys()]))
+      .orderBy(asc(knowledgeCollections.name));
+    return collections.map((collection) => ({
+      ...collection,
+      mode: modes.get(collection.id) ?? "search",
+    }));
+  }
   const rows = await db
     .select({
       id: knowledgeCollections.id,

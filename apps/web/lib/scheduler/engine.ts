@@ -421,7 +421,7 @@ async function execute(claim: Claim, signal: AbortSignal): Promise<Outcome> {
   });
   let stats: AgentRunStats | undefined;
   try {
-    const { text } = await generateWithApprovals(agent, message, {
+    const { output } = await generateWithApprovals(agent, message, {
       abortSignal: signal,
       headlessApproval: buildScheduledToolApproval,
       run: { subjectId: claim.subjectId, memoryKey: claim.memoryKey },
@@ -432,7 +432,7 @@ async function execute(claim: Claim, signal: AbortSignal): Promise<Outcome> {
     const runId = await recorder.record({ stats });
     await recorder.attachTranscript(
       [{ role: "user", content: message }],
-      [{ role: "assistant", content: text }],
+      output,
     );
     return { status: "succeeded", reason: null, runId };
   } catch (err) {

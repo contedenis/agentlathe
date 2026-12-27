@@ -101,7 +101,7 @@ function FixDraftForm({
         <DialogDescription>
           {editing
             ? "Adjust the note; its status is managed from the panel."
-            : `${target?.label} — pick which lever of the agent the problem points at. It lands in this run's "Fix Drafts" panel.`}
+            : `${target?.label} — pick which lever of the agent the problem points at. It lands in this run's "Fix notes" tab.`}
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-3">

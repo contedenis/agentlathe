@@ -74,7 +74,7 @@ export function ForgetSubjectButton({
           )}
           {footprint.runs > 0 && (
             <li>
-              The transcripts and fix drafts of its{" "}
+              The transcripts and fix notes of its{" "}
               {plural(footprint.runs, "run", "runs")}. The runs stay in metrics,
               without the subject.
             </li>

@@ -217,7 +217,7 @@ export function CriteriaPanel({
             : "Automatic evaluation is off: runs are judged only when you re-evaluate them."}
         </span>
         <Link
-          href={`/agents/${agentId}/edit`}
+          href={`/agents/${agentId}?tab=settings`}
           className="shrink-0 text-primary hover:underline"
         >
           Change
@@ -273,8 +273,8 @@ export function CriteriaPanel({
           <AlertDescription>
             Runs from /v1 and MCP aren&apos;t evaluated: this agent doesn&apos;t
             record their transcripts.{" "}
-            <Link href={`/agents/${agentId}/edit`}>Edit the agent</Link> to
-            record them.
+            <Link href={`/agents/${agentId}?tab=settings`}>Edit the agent</Link>{" "}
+            to record them.
           </AlertDescription>
         </Alert>
       )}
@@ -296,7 +296,7 @@ export function CriteriaPanel({
       {empty ? (
         <EmptyState
           title="No criteria yet"
-          description="Yes/no questions a judge answers about every run — phrase them so 'yes' is good. You can also turn a fix draft into a criterion from a run."
+          description="Yes/no questions a judge answers about every run — phrase them so 'yes' is good. You can also turn a fix note into a criterion from a run."
           action={
             <Button size="sm" onClick={openCreate}>
               <PlusIcon />

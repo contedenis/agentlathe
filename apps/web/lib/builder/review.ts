@@ -9,6 +9,7 @@ import {
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { isUuid } from "@/lib/api-helpers";
 import { evaluationInput } from "@/lib/evaluation-input";
+import { notDraftRun } from "@/lib/queries-metrics";
 
 const REVIEW_ROWS = 30;
 const FAILED_RUNS = 10;
@@ -40,6 +41,7 @@ export async function loadAgentReview(agentId: string) {
         verdict,
       })
       .from(runEvaluations)
+      .innerJoin(agentRuns, eq(runEvaluations.runId, agentRuns.id))
       .innerJoin(
         agentCriteria,
         eq(runEvaluations.criterionId, agentCriteria.id),
@@ -50,6 +52,7 @@ export async function loadAgentReview(agentId: string) {
           eq(agentCriteria.isActive, true),
           eq(runEvaluations.questionSnapshot, agentCriteria.question),
           inArray(verdict, ["fail", "needs_review"]),
+          notDraftRun,
         ),
       )
       .orderBy(desc(runEvaluations.createdAt))
@@ -57,7 +60,13 @@ export async function loadAgentReview(agentId: string) {
     db
       .select({ runId: agentRuns.id, error: agentRuns.error })
       .from(agentRuns)
-      .where(and(eq(agentRuns.agentId, agentId), eq(agentRuns.status, "error")))
+      .where(
+        and(
+          eq(agentRuns.agentId, agentId),
+          eq(agentRuns.status, "error"),
+          notDraftRun,
+        ),
+      )
       .orderBy(desc(agentRuns.createdAt))
       .limit(FAILED_RUNS),
   ]);

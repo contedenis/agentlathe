@@ -50,6 +50,7 @@ import {
   addChildRunStats,
   createRunStatsCollector,
 } from "./recording";
+import { type Replay, replayTools } from "./replay";
 import { runScript } from "./sandbox";
 import { buildTools, type ToolKind } from "./tools";
 
@@ -154,6 +155,7 @@ type RuntimeOptions = {
   buildApproval?: ApprovalStrategy;
   stopWhen?: StopCondition<ToolSet>;
   run?: RunContext;
+  replay?: Replay;
 };
 
 export async function buildAgentRuntime(
@@ -190,12 +192,17 @@ async function assembleRuntime(
   const contextLimit = getContextLimit(agent.model);
   const [skillsOutcome, memoryOutcome, knowledgeOutcome, composedOutcome] =
     await Promise.allSettled([
-      loadSkills(agent.id),
+      loadSkills(agent.id, agent.links),
       loadMemory(agent.id, ctx.run),
-      contextLimit.then((limit) => loadKnowledge(agent.id, limit)),
+      contextLimit.then((limit) => loadKnowledge(agent.id, limit, agent.links)),
       contextLimit.then((limit) =>
-        buildTools(agent.id, limit, ctx, buildSubAgentRuntime, (childStats) =>
-          childRunStats.push(childStats),
+        buildTools(
+          agent.id,
+          limit,
+          ctx,
+          buildSubAgentRuntime,
+          (childStats) => childRunStats.push(childStats),
+          agent.links,
         ),
       ),
     ]);
@@ -260,6 +267,9 @@ async function assembleRuntime(
   }
 
   const collector = createRunStatsCollector(toolKinds);
+  const replayed =
+    options?.replay && replayTools(options.replay, toolset, toolKinds);
+  const buildApproval = replayed?.buildApproval ?? options?.buildApproval;
 
   try {
     const runtime = new ToolLoopAgent({
@@ -271,9 +281,9 @@ async function assembleRuntime(
         knowledge,
         scriptTools,
       ),
-      tools: toolset,
+      tools: replayed?.tools ?? toolset,
       stopWhen: options?.stopWhen ?? stepCountIs(agent.maxSteps ?? 20),
-      toolApproval: options?.buildApproval?.(approvalToolNames),
+      toolApproval: buildApproval?.(approvalToolNames),
       prepareStep: buildPrepareStep(agent),
       telemetry: { functionId: agent.id },
       ...collector.callbacks,

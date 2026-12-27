@@ -45,6 +45,16 @@ CREATE TABLE "agent_criteria" (
 	CONSTRAINT "agent_criteria_thresholds_check" CHECK (0 <= "agent_criteria"."fail_below" and "agent_criteria"."fail_below" <= "agent_criteria"."pass_above" and "agent_criteria"."pass_above" <= 1)
 );
 --> statement-breakpoint
+CREATE TABLE "agent_drafts" (
+	"agent_id" uuid PRIMARY KEY NOT NULL,
+	"config" jsonb NOT NULL,
+	"base" jsonb NOT NULL,
+	"revision" integer DEFAULT 1 NOT NULL,
+	"updated_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "agent_knowledge" (
 	"agent_id" uuid NOT NULL,
 	"collection_id" uuid NOT NULL,
@@ -59,6 +69,15 @@ CREATE TABLE "agent_mcp_tools" (
 	"tool_name" text NOT NULL,
 	"needs_approval" boolean DEFAULT false NOT NULL,
 	CONSTRAINT "agent_mcp_tools_agent_id_server_id_tool_name_pk" PRIMARY KEY("agent_id","server_id","tool_name")
+);
+--> statement-breakpoint
+CREATE TABLE "agent_publications" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"agent_id" uuid NOT NULL,
+	"build" jsonb NOT NULL,
+	"names" jsonb NOT NULL,
+	"published_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "agent_run_calls" (
@@ -79,6 +98,7 @@ CREATE TABLE "agent_runs" (
 	"schedule_id" uuid,
 	"user_id" uuid,
 	"api_key_id" uuid,
+	"replay_of_run_id" uuid,
 	"source" text NOT NULL,
 	"thread_id" text,
 	"subject_id" text,
@@ -96,7 +116,7 @@ CREATE TABLE "agent_runs" (
 	"memory_seen" jsonb,
 	"error" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "agent_runs_source_check" CHECK ("agent_runs"."source" in ('dashboard','v1','mcp','schedule','chat')),
+	CONSTRAINT "agent_runs_source_check" CHECK ("agent_runs"."source" in ('dashboard','v1','mcp','schedule','chat','draft')),
 	CONSTRAINT "agent_runs_status_check" CHECK ("agent_runs"."status" in ('ok','error'))
 );
 --> statement-breakpoint
@@ -560,16 +580,21 @@ ALTER TABLE "agent_chat_groups" ADD CONSTRAINT "agent_chat_groups_agent_id_agent
 ALTER TABLE "agent_chat_groups" ADD CONSTRAINT "agent_chat_groups_group_id_user_groups_id_fk" FOREIGN KEY ("group_id") REFERENCES "public"."user_groups"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_criteria" ADD CONSTRAINT "agent_criteria_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_criteria" ADD CONSTRAINT "agent_criteria_source_fix_draft_id_fix_drafts_id_fk" FOREIGN KEY ("source_fix_draft_id") REFERENCES "public"."fix_drafts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_drafts" ADD CONSTRAINT "agent_drafts_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_drafts" ADD CONSTRAINT "agent_drafts_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_knowledge" ADD CONSTRAINT "agent_knowledge_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_knowledge" ADD CONSTRAINT "agent_knowledge_collection_id_knowledge_collections_id_fk" FOREIGN KEY ("collection_id") REFERENCES "public"."knowledge_collections"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_mcp_tools" ADD CONSTRAINT "agent_mcp_tools_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_mcp_tools" ADD CONSTRAINT "agent_mcp_tools_server_id_mcp_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."mcp_servers"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_publications" ADD CONSTRAINT "agent_publications_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_publications" ADD CONSTRAINT "agent_publications_published_by_users_id_fk" FOREIGN KEY ("published_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_run_calls" ADD CONSTRAINT "agent_run_calls_run_id_agent_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."agent_runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_runs" ADD CONSTRAINT "agent_runs_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_runs" ADD CONSTRAINT "agent_runs_agent_version_id_agent_versions_id_fk" FOREIGN KEY ("agent_version_id") REFERENCES "public"."agent_versions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_runs" ADD CONSTRAINT "agent_runs_schedule_id_schedules_id_fk" FOREIGN KEY ("schedule_id") REFERENCES "public"."schedules"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_runs" ADD CONSTRAINT "agent_runs_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_runs" ADD CONSTRAINT "agent_runs_api_key_id_api_keys_id_fk" FOREIGN KEY ("api_key_id") REFERENCES "public"."api_keys"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_runs" ADD CONSTRAINT "agent_runs_replay_of_run_id_agent_runs_id_fk" FOREIGN KEY ("replay_of_run_id") REFERENCES "public"."agent_runs"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_skills" ADD CONSTRAINT "agent_skills_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_skills" ADD CONSTRAINT "agent_skills_skill_id_skills_id_fk" FOREIGN KEY ("skill_id") REFERENCES "public"."skills"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_sub_agents" ADD CONSTRAINT "agent_sub_agents_parent_id_agents_id_fk" FOREIGN KEY ("parent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -621,6 +646,7 @@ CREATE INDEX "agent_chat_groups_group_id_idx" ON "agent_chat_groups" USING btree
 CREATE INDEX "agent_criteria_agent_id_idx" ON "agent_criteria" USING btree ("agent_id");--> statement-breakpoint
 CREATE INDEX "agent_knowledge_collection_id_idx" ON "agent_knowledge" USING btree ("collection_id");--> statement-breakpoint
 CREATE INDEX "agent_mcp_tools_server_id_idx" ON "agent_mcp_tools" USING btree ("server_id");--> statement-breakpoint
+CREATE INDEX "agent_publications_agent_id_created_at_idx" ON "agent_publications" USING btree ("agent_id","created_at");--> statement-breakpoint
 CREATE INDEX "agent_run_calls_run_id_idx" ON "agent_run_calls" USING btree ("run_id");--> statement-breakpoint
 CREATE INDEX "agent_run_calls_name_idx" ON "agent_run_calls" USING btree ("name");--> statement-breakpoint
 CREATE INDEX "agent_runs_agent_id_idx" ON "agent_runs" USING btree ("agent_id");--> statement-breakpoint
@@ -632,6 +658,7 @@ CREATE INDEX "agent_runs_agent_version_id_idx" ON "agent_runs" USING btree ("age
 CREATE INDEX "agent_runs_schedule_id_idx" ON "agent_runs" USING btree ("schedule_id");--> statement-breakpoint
 CREATE INDEX "agent_runs_user_id_idx" ON "agent_runs" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "agent_runs_api_key_id_idx" ON "agent_runs" USING btree ("api_key_id");--> statement-breakpoint
+CREATE INDEX "agent_runs_replay_of_run_id_idx" ON "agent_runs" USING btree ("replay_of_run_id");--> statement-breakpoint
 CREATE INDEX "agent_skills_skill_id_idx" ON "agent_skills" USING btree ("skill_id");--> statement-breakpoint
 CREATE INDEX "agent_sub_agents_child_id_idx" ON "agent_sub_agents" USING btree ("child_id");--> statement-breakpoint
 CREATE INDEX "agent_tools_tool_id_idx" ON "agent_tools" USING btree ("tool_id");--> statement-breakpoint

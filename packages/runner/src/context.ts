@@ -1,3 +1,4 @@
+import type { MemorySeen } from "@agentlathe/db";
 import type { MemoryDrafts } from "./memory";
 
 export const MAX_DEPTH = 5;
@@ -16,6 +17,7 @@ export type RuntimeCtx = {
 export type RunContext = {
   subjectId: string | null;
   memoryKey: string | null;
+  memorySeen?: MemorySeen[];
 };
 
 export const NO_RUN_CONTEXT: RunContext = { subjectId: null, memoryKey: null };

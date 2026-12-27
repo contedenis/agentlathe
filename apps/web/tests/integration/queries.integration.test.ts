@@ -568,6 +568,11 @@ describe("queries (requires Docker)", () => {
       const dismissedDraftRun = await makeRun(agent.id);
       await makeDraft(dismissedDraftRun.id, { status: "dismissed" });
       const cleanRun = await makeRun(agent.id);
+      const failedDraftRun = await makeRun(agent.id, {
+        source: "draft",
+        status: "error",
+        error: "boom",
+      });
 
       const after = await queries.getDashboardData();
       const ids = after.needsAttention.map((row) => row.id);
@@ -576,6 +581,7 @@ describe("queries (requires Docker)", () => {
       expect(ids).toContain(openDraftRun.id);
       expect(ids).not.toContain(dismissedDraftRun.id);
       expect(ids).not.toContain(cleanRun.id);
+      expect(ids).not.toContain(failedDraftRun.id);
       expect(after.needsAttentionCount).toBe(before.needsAttentionCount + 2);
 
       const reviewRow = after.needsAttention.find(
@@ -947,14 +953,17 @@ describe("queries (requires Docker)", () => {
           noTranscript: await makeRun(agent.id),
           clean: await makeRun(agent.id),
           mixed: await makeRun(agent.id, { source: "v1" }),
+          tried: await makeRun(agent.id, { source: "draft" }),
+          triedGap: await makeRun(agent.id, { source: "draft" }),
         };
         await Promise.all(
-          [runs.gap, runs.clean, runs.mixed, runs.failed].map((run) =>
-            addTranscript(run.id),
+          [runs.gap, runs.clean, runs.mixed, runs.failed, runs.triedGap].map(
+            (run) => addTranscript(run.id),
           ),
         );
         await addVerdict(runs.failed.id, c1, "fail");
         await addVerdict(runs.unsure.id, c1, "needs_review");
+        await addVerdict(runs.tried.id, c1, "needs_review");
         await addVerdict(runs.unsureReviewed.id, c1, "needs_review", {
           reviewedVerdict: "pass",
         });

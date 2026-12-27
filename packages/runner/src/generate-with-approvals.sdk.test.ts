@@ -114,6 +114,46 @@ describe("generateWithApprovals against the real SDK", () => {
     ]);
   });
 
+  it("keeps every step across approvals, for the model and for the transcript", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        toolCallRound("look", { target: "prod" }),
+        toolCallRound("danger", { target: "prod" }),
+        textRound("done"),
+      ] as never,
+    });
+    vi.mocked(buildProvider).mockReturnValue(model as never);
+    const target = z.object({ target: z.string() });
+    vi.mocked(buildTools).mockResolvedValue({
+      tools: {
+        look: tool({ inputSchema: target, execute: async () => "3 files" }),
+        danger: tool({ inputSchema: target, execute: dangerExecute }),
+      },
+      approvalToolNames: new Set(["danger"]),
+      toolKinds: new Map([
+        ["look", "tool"],
+        ["danger", "tool"],
+      ]),
+      mcpFailures: [],
+      cleanup: async () => {},
+    });
+
+    const { output } = await generateWithApprovals(agent, "delete prod", {
+      askApproval: async () => true,
+    });
+
+    const lastPrompt = JSON.stringify(model.doGenerateCalls.at(-1)?.prompt);
+    const stored = JSON.stringify(output);
+    for (const text of ["3 files", "deleted prod"]) {
+      expect(lastPrompt).toContain(text);
+      expect(stored).toContain(text);
+    }
+    expect(output.at(-1)).toMatchObject({
+      role: "assistant",
+      content: [{ type: "text", text: "done" }],
+    });
+  });
+
   it("maxSteps counts the run's own steps across rounds, not the sub-agents' folded ones", async () => {
     const childStats: AgentRunStats = {
       steps: 7,

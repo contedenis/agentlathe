@@ -4,4 +4,5 @@ export {
   isToolUIPart,
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "ai";
+export { callKey, type RecordedCall } from "./replay";
 export type { ToolActivity, ToolActivityState } from "./stream-ui";

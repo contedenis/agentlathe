@@ -26,6 +26,7 @@ import {
   sql,
   sum,
 } from "drizzle-orm";
+import { notDraftRun } from "./queries-metrics";
 
 export async function listMemoryStores() {
   const [stores, usage] = await Promise.all([
@@ -252,6 +253,7 @@ export async function countRunWarnings(agentId: string) {
     .where(
       and(
         eq(agentRuns.agentId, agentId),
+        notDraftRun,
         gt(
           agentRuns.createdAt,
           sql`now() - make_interval(days => ${WARNING_WINDOW_DAYS})`,

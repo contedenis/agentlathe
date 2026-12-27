@@ -2,15 +2,17 @@ import { DEFAULT_MEMORY_PURPOSES } from "@agentlathe/db/constants";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { EMPTY_MEMORY_CONFIG } from "@/lib/memory-settings";
 import { apiRequest } from "@/lib/mutate";
 import { AgentForm } from "./agent-form";
 import type { McpToolSelection, ToolPickerCatalogs } from "./tool-picker";
 
 const push = vi.fn();
 const back = vi.fn();
+const refresh = vi.fn();
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push, back }),
+  useRouter: () => ({ push, back, refresh }),
 }));
 vi.mock("ai-tokenizer", () => ({
   models: {},
@@ -131,6 +133,62 @@ describe("AgentForm draft", () => {
       systemPrompt: "You answer refund questions.",
       maxSteps: 12,
     });
+  });
+});
+
+describe("AgentForm for an existing agent", () => {
+  it("shows and saves only what is not part of the draft", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiRequest).mockResolvedValue({});
+
+    render(
+      <AgentForm
+        catalogs={emptyCatalogs}
+        collections={[]}
+        models={[]}
+        contextFallback={128_000}
+        initial={{
+          id: "agent-1",
+          name: "Support",
+          slug: "support",
+          description: null,
+          model: "vendor/model-a",
+          systemPrompt: "Published prompt.",
+          maxSteps: 12,
+          recordTraffic: false,
+          autoEvaluate: true,
+          showReasoning: false,
+          skillIds: ["skill-1"],
+          toolIds: [],
+          subAgentIds: [],
+          mcpTools: [],
+          knowledge: [],
+          memory: EMPTY_MEMORY_CONFIG,
+          chat: { access: "none", groupIds: [] },
+        }}
+      />,
+    );
+
+    expect(screen.queryByLabelText("Model")).not.toBeInTheDocument();
+    await user.type(
+      screen.getByRole("textbox", { name: "Description" }),
+      "New.",
+    );
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    const [url, init] = vi.mocked(apiRequest).mock.calls[0];
+    expect(url).toBe("/api/agents/agent-1");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      name: "Support",
+      slug: "support",
+      description: "New.",
+      recordTraffic: false,
+      autoEvaluate: true,
+      showReasoning: false,
+      memory: { type: "none" },
+      chat: { access: "none", groupIds: [] },
+    });
+    expect(refresh).toHaveBeenCalled();
   });
 });
 

@@ -81,7 +81,7 @@ function Hunks({ hunks }: { hunks: DiffLine[][] }) {
   );
 }
 
-function Field({ field }: { field: FieldChange }) {
+export function ChangeField({ field }: { field: FieldChange }) {
   return (
     <div className="flex flex-col gap-1">
       <div className="text-xs font-medium text-muted-foreground">
@@ -180,7 +180,7 @@ export function VersionChangesDialog({
         {changes.agent.length > 0 && (
           <Section title="Agent">
             {changes.agent.map((field) => (
-              <Field key={field.label} field={field} />
+              <ChangeField key={field.label} field={field} />
             ))}
           </Section>
         )}
@@ -205,7 +205,7 @@ export function VersionChangesDialog({
                     </span>
                   </div>
                   {entity.fields.map((field) => (
-                    <Field key={field.label} field={field} />
+                    <ChangeField key={field.label} field={field} />
                   ))}
                 </div>
               ))}

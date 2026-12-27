@@ -55,8 +55,12 @@ const memorySchema = z.discriminatedUnion("type", [
   }),
 ]);
 
+const MAX_LINKS = 500;
+const linkIdsSchema = z.array(uuidSchema).max(MAX_LINKS);
+
 const knowledgeSchema = z
   .array(z.object({ collectionId: uuidSchema, mode: z.enum(KNOWLEDGE_MODES) }))
+  .max(MAX_LINKS)
   .refine(
     (links) =>
       new Set(links.map((link) => link.collectionId)).size === links.length,
@@ -65,7 +69,7 @@ const knowledgeSchema = z
 
 const chatSchema = z.object({
   access: z.enum(CHAT_ACCESS),
-  groupIds: z.array(uuidSchema).max(500).optional(),
+  groupIds: linkIdsSchema.optional(),
 });
 
 const base = {
@@ -90,5 +94,16 @@ const base = {
 
 export const agentCreateSchema = z.object(base);
 export const agentUpdateSchema = z.object(base).partial();
+
+export const agentBuildSchema = z.object({
+  model: z.string().trim().min(1),
+  systemPrompt: z.string().nullable(),
+  maxSteps: z.number().int().positive().max(200),
+  skillIds: linkIdsSchema,
+  toolIds: linkIdsSchema,
+  subAgentIds: linkIdsSchema,
+  mcpTools: z.array(agentMcpToolSchema.required()).max(MAX_LINKS),
+  knowledge: knowledgeSchema,
+});
 
 export type AgentInput = z.infer<typeof agentCreateSchema>;

@@ -13,6 +13,7 @@ import { RunMemoryChanges } from "@/components/run-memory-changes";
 import { RunStatusBadge } from "@/components/run-status-badge";
 import { RunWorkspace } from "@/components/run-workspace";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { VersionConfigDialog } from "@/components/version-dialogs";
 import { toFixDrafts } from "@/lib/fix-drafts";
 import { formatInZone } from "@/lib/format";
@@ -82,6 +83,12 @@ export default async function RunDetailPage({
     ...toTranscriptMessages(run.input, "in"),
     ...toTranscriptMessages(run.output, "out"),
   ];
+  const canTry =
+    run.draftSavedAt !== null &&
+    run.agentActive &&
+    !run.replayOfRunId &&
+    run.hasTranscript &&
+    messages.some((message) => message.role === "user");
   const drafts = toFixDrafts(run.drafts);
   const tokens = (run.inputTokens ?? 0) + (run.outputTokens ?? 0);
 
@@ -134,6 +141,16 @@ export default async function RunDetailPage({
               </QueueLink>
             </nav>
             <RunStatusBadge status={run.status} />
+            {canTry && (
+              <Button
+                size="sm"
+                variant="outline"
+                nativeButton={false}
+                render={<Link href={`/runs/${id}/try`} />}
+              >
+                Try with draft
+              </Button>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
@@ -205,6 +222,18 @@ export default async function RunDetailPage({
           )}
         </div>
       </div>
+
+      {run.replayOfRunId && (
+        <p className="text-sm text-muted-foreground lg:shrink-0">
+          Repeats another run with the draft.{" "}
+          <Link
+            href={`/runs/${run.replayOfRunId}/try`}
+            className="text-foreground hover:underline"
+          >
+            Compare it with its latest try
+          </Link>
+        </p>
+      )}
 
       {run.source === "schedule" && (
         <p className="text-sm text-muted-foreground lg:shrink-0">

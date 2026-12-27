@@ -80,7 +80,7 @@ describe("CriteriaPanel", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Change" })).toHaveAttribute(
       "href",
-      "/agents/a1/edit",
+      "/agents/a1?tab=settings",
     );
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
@@ -178,7 +178,7 @@ describe("CriteriaPanel", () => {
       ).toBeInTheDocument();
       expect(
         screen.getByRole("link", { name: "Edit the agent" }),
-      ).toHaveAttribute("href", "/agents/a1/edit");
+      ).toHaveAttribute("href", "/agents/a1?tab=settings");
     });
 
     it("stays quiet when traffic is recorded, or when there are no criteria yet", () => {
@@ -317,7 +317,7 @@ describe("CriteriaPanel", () => {
         screen.getByText(/Yes\/no questions a judge answers about every run/),
       ).toBeInTheDocument();
       expect(
-        screen.getByText(/turn a fix draft into a criterion/),
+        screen.getByText(/turn a fix note into a criterion/),
       ).toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "Re-evaluate recent runs" }),

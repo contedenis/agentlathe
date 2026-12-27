@@ -9,7 +9,7 @@ import {
 import { useChat } from "@ai-sdk/react";
 import { PlusIcon, RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { Composer } from "@/components/ai-elements/composer";
 import {
@@ -47,6 +47,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { FixDraft } from "@/lib/fix-drafts";
+import { throwIfFailed } from "@/lib/mutate";
+import type { AgentDraftEditor } from "@/lib/use-agent-draft";
 
 type PendingApproval = {
   id: string;
@@ -104,13 +106,24 @@ export function AgentPlayground({
   agentSlug,
   showMemoryKey = false,
   acceptsImages = true,
+  draft,
+  footnote,
 }: {
   agentId: string;
   agentName: string;
   agentSlug: string;
   showMemoryKey?: boolean;
   acceptsImages?: boolean;
+  draft?: Pick<
+    AgentDraftEditor,
+    "revision" | "save" | "pending" | "theirs" | "catchUp"
+  >;
+  footnote?: ReactNode;
 }) {
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const draftBlocked = draft ? draft.pending || draft.theirs !== null : false;
+  const fieldId = useId();
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [annotate, setAnnotate] = useState<{
@@ -129,6 +142,8 @@ export function AgentPlayground({
   const subjectIdRef = useRef("");
   const [memoryKey, setMemoryKey] = useState("");
   const memoryKeyRef = useRef("");
+  const draftRevisionRef = useRef<number | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
 
   const {
     messages,
@@ -147,9 +162,13 @@ export function AgentPlayground({
         threadId: threadIdRef.current,
         subjectId: subjectIdRef.current.trim() || undefined,
         memoryKey: memoryKeyRef.current.trim() || undefined,
+        draftRevision: draftRevisionRef.current ?? undefined,
       }),
       fetch: async (input, init) => {
         const response = await fetch(input, init);
+        if (response.status === 409)
+          await draftRef.current?.catchUp(draftRevisionRef.current);
+        await throwIfFailed(response);
         const threadId = response.headers.get("x-thread-id");
         if (threadId) threadIdRef.current = threadId;
         return response;
@@ -159,6 +178,7 @@ export function AgentPlayground({
   });
 
   const isBusy = status === "submitted" || status === "streaming";
+  const errorMessage = draftError ?? error?.message;
   const lastMessage = messages.at(-1);
   const canRegenerate = !isBusy && lastMessage?.role === "assistant";
 
@@ -175,9 +195,30 @@ export function AgentPlayground({
     }
   }
 
-  function handleSend() {
+  async function saveDraft(): Promise<boolean> {
+    if (!draft) return true;
+    setDraftError(null);
+    try {
+      draftRevisionRef.current = await draft.save();
+      return true;
+    } catch (err) {
+      setDraftError(
+        err instanceof Error ? err.message : "Could not save the draft.",
+      );
+      return false;
+    }
+  }
+
+  async function handleSend() {
     const text = input.trim();
     if (!text && attachments.length === 0) return;
+    setInput("");
+    setAttachments([]);
+    if (!(await saveDraft())) {
+      setInput((current) => current || input);
+      setAttachments((current) => [...attachments, ...current]);
+      return;
+    }
     const files = attachments.map((attachment) => ({
       type: "file" as const,
       url: attachment.url,
@@ -185,11 +226,14 @@ export function AgentPlayground({
       filename: attachment.filename,
     }));
     sendMessage(text ? { text, files } : { files });
-    setInput("");
-    setAttachments([]);
+  }
+
+  async function handleRegenerate() {
+    if (await saveDraft()) regenerate();
   }
 
   function handleNewConversation() {
+    setDraftError(null);
     setMessages([]);
     setAttachments([]);
     clearError();
@@ -198,6 +242,8 @@ export function AgentPlayground({
   }
 
   function handleApprove(approvalId: string, approved: boolean) {
+    if (draft)
+      draftRevisionRef.current = draft.revision ?? draftRevisionRef.current;
     addToolApprovalResponse({ id: approvalId, approved });
   }
 
@@ -212,7 +258,11 @@ export function AgentPlayground({
             <ConversationEmptyState
               icon={<AgentAvatar name={agentName} seed={agentSlug} size="lg" />}
               title={agentName}
-              description="Write a message to try the agent. Each turn is a run you can open and annotate."
+              description={
+                draft
+                  ? "Write a message to try the agent as it is in the editor. Each turn is a run you can open and annotate."
+                  : "Write a message to try the published agent. Each turn is a run you can open and annotate."
+              }
             />
           )}
           {messages.map((message) => {
@@ -322,10 +372,10 @@ export function AgentPlayground({
             ))}
           </div>
         )}
-        {error && (
+        {errorMessage && (
           <Alert variant="destructive">
             <AlertTitle>Error</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorMessage}</AlertDescription>
           </Alert>
         )}
         <div className="flex flex-wrap items-center gap-2">
@@ -333,7 +383,8 @@ export function AgentPlayground({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => regenerate()}
+              disabled={draftBlocked}
+              onClick={handleRegenerate}
               className="text-muted-foreground"
             >
               <RotateCcwIcon />
@@ -353,13 +404,13 @@ export function AgentPlayground({
           )}
           <div className="ml-auto flex items-center gap-2">
             <Label
-              htmlFor="playground-subject"
+              htmlFor={`${fieldId}-subject`}
               className="text-xs font-normal text-muted-foreground"
             >
               Act as subject
             </Label>
             <Input
-              id="playground-subject"
+              id={`${fieldId}-subject`}
               value={subjectId}
               onChange={(event) => {
                 setSubjectId(event.target.value);
@@ -372,13 +423,13 @@ export function AgentPlayground({
             {showMemoryKey && (
               <>
                 <Label
-                  htmlFor="playground-memory-key"
+                  htmlFor={`${fieldId}-memory-key`}
                   className="text-xs font-normal text-muted-foreground"
                 >
                   Memory key
                 </Label>
                 <Input
-                  id="playground-memory-key"
+                  id={`${fieldId}-memory-key`}
                   value={memoryKey}
                   onChange={(event) => {
                     setMemoryKey(event.target.value);
@@ -398,8 +449,13 @@ export function AgentPlayground({
           onSubmit={handleSend}
           onStop={() => stop()}
           busy={isBusy}
-          canSubmit={!isBusy && (input.trim() !== "" || attachments.length > 0)}
+          canSubmit={
+            !isBusy &&
+            !draftBlocked &&
+            (input.trim() !== "" || attachments.length > 0)
+          }
           placeholder={`Message ${agentName}`}
+          footnote={footnote}
           attachments={
             <PendingAttachments
               attachments={attachments}

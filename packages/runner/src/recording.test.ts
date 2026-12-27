@@ -261,7 +261,7 @@ describe("createRunRecorder — the single writer of the run record", () => {
     const recorder = createRunRecorder({ agent: agentRow(), source: "v1" });
     await recorder.record({});
 
-    expect(resolveAgentVersion).toHaveBeenCalledWith("agent-1");
+    expect(resolveAgentVersion).toHaveBeenCalledWith("agent-1", agentRow());
     expect(recordAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({ agentVersionId: "version-1" }),
     );
@@ -271,7 +271,7 @@ describe("createRunRecorder — the single writer of the run record", () => {
     createRunRecorder({ agent: agentRow(), source: "v1" });
 
     await vi.waitFor(() =>
-      expect(resolveAgentVersion).toHaveBeenCalledWith("agent-1"),
+      expect(resolveAgentVersion).toHaveBeenCalledWith("agent-1", agentRow()),
     );
     expect(recordAgentRun).not.toHaveBeenCalled();
   });
@@ -386,6 +386,21 @@ describe("createRunRecorder — the single writer of the run record", () => {
     expect(recordAgentRun).toHaveBeenCalledWith(
       expect.not.objectContaining({ memoryWrites: expect.anything() }),
     );
+  });
+
+  it("a draft run saves nothing to memory and always keeps its transcript", async () => {
+    vi.mocked(saveRunTranscript).mockResolvedValue(true);
+    const recorder = createRunRecorder({ agent: agentRow(), source: "draft" });
+    await recorder.record({
+      stats: {
+        ...emptyRunStats(),
+        memoryWrites: [{ storeId: "store-a" }] as unknown as MemoryDraft[],
+      },
+    });
+    await recorder.attachTranscript([], []);
+
+    expect(commitMemoryWrites).not.toHaveBeenCalled();
+    expect(saveRunTranscript).toHaveBeenCalledWith("run-1", [], []);
   });
 
   it("reports the memories it saved, so they can be compacted", async () => {

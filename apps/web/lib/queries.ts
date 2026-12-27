@@ -1,5 +1,6 @@
 import {
   agentCriteria,
+  agentDrafts,
   agentMcpTools,
   agentRuns,
   agentSkills,
@@ -40,7 +41,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { listAgentMemoryStores } from "./queries-memory";
-import { runDay } from "./queries-metrics";
+import { notDraftRun, runDay } from "./queries-metrics";
 import type { EvaluationFilter } from "./run-evaluation-filter";
 import type { RunsFilter } from "./runs-filter";
 
@@ -141,9 +142,9 @@ function hasCountedEvaluation(condition: SQL) {
 }
 
 const evaluationFilterCondition: Record<EvaluationFilter, SQL> = {
-  needs_review: hasCountedEvaluation(unreviewedNeedsReview),
+  needs_review: sql`${notDraftRun} and ${hasCountedEvaluation(unreviewedNeedsReview)}`,
   failed: hasCountedEvaluation(sql`${effectiveVerdict} = 'fail'`),
-  not_evaluated: sql`exists (
+  not_evaluated: sql`${notDraftRun} and exists (
     select 1 from ${runTranscripts} where ${runTranscripts.runId} = ${agentRuns.id}
   ) and exists (
     select 1 from ${agentCriteria}
@@ -155,9 +156,9 @@ const evaluationFilterCondition: Record<EvaluationFilter, SQL> = {
   )`,
 };
 
-// Needs attention = failed, carrying an open note, or rated down and not reviewed yet.
+// Needs attention = failed outside a draft, carrying an open note, or rated down and not reviewed yet.
 const needsAttentionFilter = or(
-  eq(agentRuns.status, "error"),
+  and(eq(agentRuns.status, "error"), notDraftRun),
   sql`exists (
     select 1 from ${fixDrafts}
     where ${fixDrafts.runId} = ${agentRuns.id} and ${fixDrafts.status} = 'open'
@@ -323,6 +324,9 @@ export async function getRunForReview(id: string) {
       createdAt: agentRuns.createdAt,
       agentId: agents.id,
       agentName: agents.name,
+      agentActive: agents.isActive,
+      draftSavedAt: agentDrafts.updatedAt,
+      replayOfRunId: agentRuns.replayOfRunId,
       versionHash: agentVersions.hash,
       versionSnapshot: agentVersions.snapshot,
       scheduleId: agentRuns.scheduleId,
@@ -340,6 +344,7 @@ export async function getRunForReview(id: string) {
     })
     .from(agentRuns)
     .innerJoin(agents, eq(agentRuns.agentId, agents.id))
+    .leftJoin(agentDrafts, eq(agentDrafts.agentId, agents.id))
     .leftJoin(agentVersions, eq(agentRuns.agentVersionId, agentVersions.id))
     .leftJoin(runTranscripts, eq(runTranscripts.runId, agentRuns.id))
     .leftJoin(schedules, eq(schedules.id, agentRuns.scheduleId))
@@ -645,7 +650,7 @@ export async function getDashboardData() {
         errors: sql<number>`(count(*) filter (where ${agentRuns.status} = 'error'))::int`,
       })
       .from(agentRuns)
-      .where(gte(agentRuns.createdAt, since7d))
+      .where(and(notDraftRun, gte(agentRuns.createdAt, since7d)))
       .groupBy(sql`1`)
       .orderBy(sql`1`),
   ]);
@@ -746,6 +751,7 @@ export async function getAgentCriteria(
         and(
           eq(agentCriteria.agentId, agentId),
           eq(runEvaluations.questionSnapshot, agentCriteria.question),
+          notDraftRun,
           gte(agentRuns.createdAt, since),
         ),
       )

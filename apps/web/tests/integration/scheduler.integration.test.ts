@@ -210,8 +210,8 @@ describe("scheduler tick against Postgres and a scripted provider (requires Dock
     expect(input.content).toMatch(
       /^Run Morning digest for \d{4}-\d{2}-\d{2}\.$/,
     );
-    expect(transcript.output).toEqual([
-      { role: "assistant", content: "Digest ready." },
+    expect(transcript.output).toMatchObject([
+      { role: "assistant", content: [{ type: "text", text: "Digest ready." }] },
     ]);
     expect(providerCalls).toHaveLength(1);
 

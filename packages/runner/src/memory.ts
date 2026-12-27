@@ -10,6 +10,7 @@ import {
   proposeMemoryOps,
   type RunWarning,
   readPartition,
+  readPartitionAt,
   SECRET_ENV_PREFIX,
 } from "@agentlathe/db";
 import { type Tool, tool } from "ai";
@@ -79,6 +80,19 @@ export async function loadMemory(
 }> {
   const [store] = await loadMemoryStores(agentId);
   if (!store) return { stores: [], seen: [], warnings: [] };
+  const { id: storeId, expectedKey, ...rest } = store;
+
+  if (run.memorySeen) {
+    const seen = run.memorySeen.find((item) => item.storeId === storeId);
+    if (!seen) return { stores: [], seen: [], warnings: [] };
+    const { partitionKey, revision } = seen;
+    const entries = await readPartitionAt(storeId, partitionKey, revision);
+    return {
+      stores: [{ storeId, ...rest, partitionKey, revision, entries }],
+      seen: [seen],
+      warnings: [],
+    };
+  }
 
   const without = (code: string, reason: string) => {
     const message = `Ran without the memory of "${store.agentName}": ${reason}`;
@@ -89,19 +103,18 @@ export async function loadMemory(
   if (store.scope === "custom") {
     if (!run.memoryKey)
       return without("memory_missing_key", "no x-memory-key was sent.");
-    if (run.memoryKey !== store.expectedKey)
+    if (run.memoryKey !== expectedKey)
       return without(
         "memory_key_mismatch",
         "x-memory-key did not match the key this agent expects.",
       );
-    partitionKey = store.expectedKey;
+    partitionKey = expectedKey;
   } else {
     partitionKey = memoryPartitionKey(store.scope, { agentId, ...run });
     if (!partitionKey)
       return without("memory_missing_subject", "no x-subject-id was sent.");
   }
 
-  const { id: storeId, expectedKey: _, ...rest } = store;
   const view = {
     storeId,
     ...rest,

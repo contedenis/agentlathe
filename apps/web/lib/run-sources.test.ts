@@ -7,6 +7,7 @@ describe("sourceLabel", () => {
     expect(sourceLabel("v1")).toBe("API /v1");
     expect(sourceLabel("mcp")).toBe("MCP");
     expect(sourceLabel("schedule")).toBe("Scheduled");
+    expect(sourceLabel("draft")).toBe("Draft");
   });
 
   it("falls back to the raw value for a source it does not know", () => {

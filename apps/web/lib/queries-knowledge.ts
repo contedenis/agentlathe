@@ -177,21 +177,3 @@ export async function listCollectionOptions() {
 export type CollectionOption = Awaited<
   ReturnType<typeof listCollectionOptions>
 >[number];
-
-export async function listAgentKnowledge(agentId: string) {
-  if (!isUuid(agentId)) return [];
-  const rows = await db
-    .select({
-      collectionId: knowledgeCollections.id,
-      name: knowledgeCollections.name,
-      mode: agentKnowledge.mode,
-    })
-    .from(agentKnowledge)
-    .innerJoin(
-      knowledgeCollections,
-      eq(knowledgeCollections.id, agentKnowledge.collectionId),
-    )
-    .where(eq(agentKnowledge.agentId, agentId))
-    .orderBy(asc(knowledgeCollections.name));
-  return rows.map((row) => ({ ...row, mode: row.mode as KnowledgeMode }));
-}

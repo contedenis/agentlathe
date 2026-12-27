@@ -33,6 +33,19 @@ const STATUS_CLASS: Record<RunEvaluationStatus, string> = {
   error: "bg-warning/15 text-warning",
 };
 
+export function VerdictBadge({ status }: { status: RunEvaluationStatus }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] font-medium whitespace-nowrap",
+        STATUS_CLASS[status],
+      )}
+    >
+      {STATUS_LABEL[status]}
+    </span>
+  );
+}
+
 const SKIP_REASON_TEXT: Record<RunEvaluationSkipReason, string> = {
   too_long: "Transcript too long for the judge",
   awaiting_approval: "Run paused on an approval",
@@ -127,14 +140,7 @@ function EvaluationRow({
   return (
     <li className="flex flex-col gap-1.5 border-b px-4 py-3 last:border-b-0">
       <div className="flex items-center gap-2">
-        <span
-          className={cn(
-            "inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] font-medium whitespace-nowrap",
-            STATUS_CLASS[effective],
-          )}
-        >
-          {STATUS_LABEL[effective]}
-        </span>
+        <VerdictBadge status={effective} />
         {evaluation.pPass !== null && (
           <span
             className="font-mono text-[11px] text-muted-foreground"
@@ -343,11 +349,11 @@ export function EvaluationPanel({
           ) : !hasTranscript ? (
             <>
               No transcript stored for this run, so it can&apos;t be evaluated.
-              {source !== "dashboard" && (
+              {source !== "dashboard" && source !== "draft" && (
                 <>
                   {" "}
                   <Link
-                    href={`/agents/${agentId}/edit`}
+                    href={`/agents/${agentId}?tab=settings`}
                     className="text-primary hover:underline"
                   >
                     Turn on external traffic recording

@@ -196,7 +196,21 @@ describe("metrics queries (requires Docker)", () => {
       })
       .returning();
 
+    const [draftRun] = await dbModule.db
+      .insert(dbModule.agentRuns)
+      .values({
+        agentId: agentA.id,
+        source: "draft",
+        durationMs: 9000,
+        inputTokens: 9000,
+        outputTokens: 9000,
+        status: "error",
+        error: "draft boom",
+      })
+      .returning();
+
     await dbModule.db.insert(dbModule.agentRunCalls).values([
+      { runId: draftRun.id, kind: "tool", name: httpName, status: "ok" },
       {
         runId: run1.id,
         kind: "tool",

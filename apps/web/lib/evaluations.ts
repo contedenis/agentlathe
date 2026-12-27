@@ -13,6 +13,7 @@ import { evaluationInput } from "./evaluation-input";
 import { deriveStatus } from "./evaluation-verdict";
 import { askJudge, type JudgeQuestion } from "./judge";
 import { createLimiter } from "./limiter";
+import { notDraftRun } from "./queries-metrics";
 
 export type CriterionDraft = {
   question: string;
@@ -305,7 +306,7 @@ export async function evaluateRecentRuns(
     .select({ id: agentRuns.id })
     .from(agentRuns)
     .innerJoin(runTranscripts, eq(runTranscripts.runId, agentRuns.id))
-    .where(eq(agentRuns.agentId, agentId))
+    .where(and(eq(agentRuns.agentId, agentId), notDraftRun))
     .orderBy(desc(agentRuns.createdAt))
     .limit(limit);
   summary.runs = runs.length;

@@ -11,6 +11,7 @@ import type { RunContext } from "./context";
 import { runTimeout } from "./helpers";
 import type { AgentRow } from "./loaders";
 import { type AgentRunStats, deniedApprovalCalls } from "./recording";
+import type { Replay } from "./replay";
 import { buildAgentRuntime } from "./runtime";
 
 export type ToolActivity = { kind: string; name?: string };
@@ -136,6 +137,7 @@ export async function streamAgentForUI(
     prepareMessages?: (messages: UIMessage[]) => Promise<UIMessage[]>;
     toolActivity?: (toolName: string, input: unknown) => ToolActivity;
     showReasoning?: boolean;
+    replay?: Replay;
   } = {},
 ): Promise<Response> {
   const {
@@ -147,6 +149,7 @@ export async function streamAgentForUI(
     prepareMessages,
     toolActivity,
     showReasoning = false,
+    replay,
   } = options;
   const {
     agent: runtime,
@@ -157,6 +160,7 @@ export async function streamAgentForUI(
   } = await buildAgentRuntime(agent, {
     buildApproval: buildDashboardToolApproval,
     run,
+    replay,
   });
 
   try {

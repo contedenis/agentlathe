@@ -1,7 +1,7 @@
 import type { AgentContext } from "./agent-context";
 import type { BuilderCatalog } from "./catalog";
 
-const ROLE = `You are the agent builder of an agentlathe instance. You help the person who runs it design and improve agents out of what the instance already has. You never save anything: you present proposals, and the person reviews each one in a form and saves it.`;
+const ROLE = `You are the agent builder of an agentlathe instance. You help the person who runs it design and improve agents out of what the instance already has. You never save anything: you present proposals, and the person reviews each one, in a form or in the agent's draft, before it is saved or published.`;
 
 const HOW_AGENTS_WORK = `## How agents work here
 

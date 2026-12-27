@@ -91,6 +91,82 @@ describe("resolveAgentVersion (requires Docker)", () => {
     expect(await versionRows(agent.id)).toHaveLength(1);
   });
 
+  it("a draft's selection resolves to its own version, and to the published one when it is the same", async () => {
+    const { db, agentKnowledge, knowledgeCollections, mcpServers, tools } =
+      dbModule;
+    const agent = await makeAgent("drafted agent");
+    const child = await makeAgent("drafted child");
+    const [kept, tried] = await Promise.all([
+      makeSkill("kept", "Published."),
+      makeSkill("tried", "Only in the draft."),
+    ]);
+    await linkSkill(agent.id, kept.id);
+    const [[tool], [server], [collection]] = await Promise.all([
+      db
+        .insert(tools)
+        .values({
+          name: "drafted tool",
+          description: "A tool.",
+          endpoint: "https://example.com",
+          inputSchema: { type: "object" },
+        })
+        .returning(),
+      db
+        .insert(mcpServers)
+        .values({ name: "drafted server", serverUrl: "https://example.com" })
+        .returning(),
+      db
+        .insert(knowledgeCollections)
+        .values({ name: "drafted docs", description: "Docs." })
+        .returning(),
+    ]);
+    await db
+      .insert(agentKnowledge)
+      .values({ agentId: agent.id, collectionId: collection.id });
+    const none = {
+      skillIds: [kept.id],
+      toolIds: [],
+      subAgentIds: [],
+      mcpTools: [],
+      knowledge: [{ collectionId: collection.id, mode: "search" as const }],
+    };
+
+    const published = await resolveAgentVersion(agent.id);
+    expect(await resolveAgentVersion(agent.id, { ...agent, links: none })).toBe(
+      published,
+    );
+
+    const draft = await resolveAgentVersion(agent.id, {
+      ...agent,
+      links: {
+        skillIds: [tried.id],
+        toolIds: [tool.id],
+        subAgentIds: [child.id],
+        mcpTools: [
+          { serverId: server.id, toolName: "read", needsApproval: false },
+          { serverId: server.id, toolName: "send", needsApproval: true },
+        ],
+        knowledge: [{ collectionId: collection.id, mode: "always" as const }],
+      },
+    });
+    const row = (await versionRows(agent.id)).find(({ id }) => id === draft);
+    expect(row?.snapshot).toMatchObject({
+      skills: [{ name: "tried" }],
+      httpTools: [{ name: "drafted tool" }],
+      subAgents: [{ slug: child.slug }],
+      mcpServers: [
+        {
+          name: "drafted server",
+          toolNames: ["read", "send"],
+          approvalToolNames: ["send"],
+        },
+      ],
+      knowledge: [{ name: "drafted docs", mode: "always" }],
+      descendants: [{ slug: child.slug }],
+    });
+    expect(await resolveAgentVersion(agent.id)).toBe(published);
+  });
+
   it("editing a skill shared by two agents gives both a new version", async () => {
     const { db, skills } = dbModule;
     const [a, b] = await Promise.all([

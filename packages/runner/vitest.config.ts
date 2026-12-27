@@ -2,6 +2,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    env: { PROVIDER_BASE_URL: "http://127.0.0.1:9" },
     exclude: [...configDefaults.exclude, "tests/**"],
     coverage: {
       provider: "v8",

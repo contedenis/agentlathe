@@ -196,7 +196,7 @@ describe("RunWorkspace noting a fix from a verdict", () => {
     await user.click(screen.getByRole("button", { name: "Save note" }));
 
     expect(
-      await screen.findByRole("tab", { name: /Fix drafts/, selected: true }),
+      await screen.findByRole("tab", { name: /Fix notes/, selected: true }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Turn into criterion" }),
@@ -272,7 +272,7 @@ describe("RunWorkspace sidebar", () => {
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("tab", { name: "Fix drafts 1 open" }),
+      screen.getByRole("tab", { name: "Fix notes 1 open" }),
     ).toBeInTheDocument();
   });
 
@@ -291,7 +291,7 @@ describe("RunWorkspace sidebar", () => {
       screen.getByRole("tab", { name: "Evaluation", selected: false }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("tab", { name: "Fix drafts 1 open", selected: true }),
+      screen.getByRole("tab", { name: "Fix notes 1 open", selected: true }),
     ).toBeInTheDocument();
   });
 
@@ -302,9 +302,9 @@ describe("RunWorkspace sidebar", () => {
     expect(
       screen.getByRole("tab", { name: "Evaluation", selected: true }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: "Fix drafts" }));
+    await user.click(screen.getByRole("tab", { name: "Fix notes" }));
     expect(
-      screen.getByRole("tab", { name: "Fix drafts", selected: true }),
+      screen.getByRole("tab", { name: "Fix notes", selected: true }),
     ).toBeInTheDocument();
   });
 });

@@ -27,7 +27,7 @@ export async function PATCH(
       .where(and(eq(fixDrafts.id, draftId), eq(fixDrafts.runId, id)))
       .returning();
     if (!row)
-      return Response.json({ error: "Fix draft not found." }, { status: 404 });
+      return Response.json({ error: "Fix note not found." }, { status: 404 });
 
     const [draft] = toFixDrafts([row]);
     return Response.json(draft);

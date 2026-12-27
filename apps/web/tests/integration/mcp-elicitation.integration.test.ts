@@ -5,7 +5,7 @@ import {
   PostgreSqlContainer,
   type StartedPostgreSqlContainer,
 } from "@testcontainers/postgresql";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import {
   afterAll,
   beforeAll,
@@ -243,6 +243,7 @@ describe("MCP elicitation wiring (requires Docker)", () => {
         name: "elicitation-agent",
         slug: dbModule.agentSlug("elicitation-agent"),
         model: "test/model",
+        recordTraffic: true,
       })
       .returning();
     agent = seededAgent;
@@ -316,6 +317,15 @@ describe("MCP elicitation wiring (requires Docker)", () => {
     expect(run.source).toBe("mcp");
     expect(run.status).toBe("ok");
     expect(run.approvalsGranted).toBe(1);
+    const [transcript] = await dbModule.db
+      .select({ output: dbModule.runTranscripts.output })
+      .from(dbModule.runTranscripts)
+      .where(eq(dbModule.runTranscripts.runId, run.id));
+    expect(transcript.output).toMatchObject([
+      { role: "assistant" },
+      { role: "tool", content: [{ type: "tool-result", toolName: "danger" }] },
+      { role: "assistant", content: [{ type: "text", text: "all done" }] },
+    ]);
   });
 
   it("auto-denies without elicitation capability: no frame, tool never executes", async () => {

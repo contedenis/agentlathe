@@ -102,13 +102,14 @@ describe("evaluation metrics queries (requires Docker)", () => {
       agentId: string,
       versionId: string | null,
       daysAgo: number,
+      source = "v1",
     ) => {
       const [created] = await db
         .insert(agentRuns)
         .values({
           agentId,
           agentVersionId: versionId,
-          source: "v1",
+          source,
           durationMs: 10,
           createdAt: new Date(now - daysAgo * DAY_MS),
         })
@@ -142,6 +143,7 @@ describe("evaluation metrics queries (requires Docker)", () => {
     const r10 = await run(x.id, v1.id, 60);
     const r11 = await run(x.id, v2.id, 1);
     const r12 = await run(x.id, v2.id, 1);
+    const tried = await run(x.id, v2.id, 1, "draft");
 
     const [z] = await db
       .insert(agents)
@@ -190,6 +192,7 @@ describe("evaluation metrics queries (requires Docker)", () => {
         verdict(r9, criterionA, "Greets the user?", "skipped"),
         verdict(ry, cy, "Y question?", "pass"),
         verdict(r10, criterionA, "Greets the user?", "needs_review"),
+        verdict(tried, criterionA, "Greets the user?", "needs_review"),
         verdict(r10, criterionC, "New question?", "needs_review"),
         verdict(r11, criterionC, "Old question?", "needs_review"),
         verdict(r12, b, "Retired?", "needs_review"),

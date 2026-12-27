@@ -309,13 +309,13 @@ export function BuilderPanel({
           key={key}
           kind="Proposed changes"
           title={agent.name}
-          action="Load into form"
+          action="Load into the draft"
           onAction={() => loadAgent(draft, notes)}
         >
           <p>
             {changed.length > 0
               ? `Changes: ${changed.join(" · ")}`
-              : "Nothing differs from the saved configuration."}
+              : "Nothing differs from what is in the editor."}
           </p>
           {notes.length > 0 && (
             <p>

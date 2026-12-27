@@ -94,7 +94,7 @@ describe("agent builder (requires Docker)", () => {
       makeAgent("review subject"),
       makeAgent("review bystander"),
     ]);
-    const [noted, dismissed, failed, judged, reviewedOk, otherRun] =
+    const [noted, dismissed, failed, judged, reviewedOk, otherRun, tried] =
       await Promise.all([
         makeRun(agent.id),
         makeRun(agent.id),
@@ -102,6 +102,7 @@ describe("agent builder (requires Docker)", () => {
         makeRun(agent.id),
         makeRun(agent.id),
         makeRun(other.id, { status: "error", error: "not mine" }),
+        makeRun(agent.id, { source: "draft" }),
       ]);
     const [openNote] = await Promise.all([
       makeDraft(noted.id, "Promised a refund."),
@@ -135,6 +136,12 @@ describe("agent builder (requires Docker)", () => {
         criterionId: active.id,
         questionSnapshot: "Stayed polite?",
         status: "needs_review",
+      },
+      {
+        runId: tried.id,
+        criterionId: active.id,
+        questionSnapshot: "Stayed polite?",
+        status: "fail",
       },
       {
         runId: judged.id,
@@ -228,6 +235,29 @@ describe("agent builder (requires Docker)", () => {
     await expect(
       agentContext.loadAgentContext(randomUUID()),
     ).resolves.toBeNull();
+  });
+
+  it("works on the draft when the agent has one", async () => {
+    const agent = await makeAgent("context draft");
+    const base = {
+      model: agent.model,
+      systemPrompt: agent.systemPrompt,
+      maxSteps: agent.maxSteps,
+      skillIds: [],
+      toolIds: [],
+      subAgentIds: [],
+      mcpTools: [],
+      knowledge: [],
+    };
+    await dbModule.db.insert(dbModule.agentDrafts).values({
+      agentId: agent.id,
+      base,
+      config: { ...base, systemPrompt: "From the draft." },
+    });
+
+    expect(await agentContext.loadAgentContext(agent.id)).toMatchObject({
+      systemPrompt: "From the draft.",
+    });
   });
 
   it("refuses to chat without a builder model, and for an agent that does not exist", async () => {

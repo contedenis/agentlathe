@@ -172,7 +172,7 @@ export function SystemPromptCanvas({
 
         <div className="flex items-center gap-3 border-t p-3">
           <p className="text-[11px] text-muted-foreground">
-            Changes are stored when you save the agent.
+            Changes are not stored until you save.
           </p>
           <Button
             type="button"

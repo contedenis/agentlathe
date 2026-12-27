@@ -1,6 +1,8 @@
 import { agents, db } from "@agentlathe/db";
 import { eq } from "drizzle-orm";
+import { lockPublished, recordPublication } from "@/lib/agent-publications";
 import { dbErrorResponse, isUuid, parseBody } from "@/lib/api-helpers";
+import { getSessionUser } from "@/lib/auth";
 import { getAgentDetail } from "@/lib/queries";
 import { replaceAgentRelations } from "../relations";
 import { agentUpdateSchema } from "../schema";
@@ -49,7 +51,9 @@ export async function PATCH(
   }
 
   try {
+    const user = await getSessionUser(req.headers);
     const agent = await db.transaction(async (tx) => {
+      const before = await lockPublished(tx, id);
       let updated: typeof agents.$inferSelect | undefined;
       if (Object.keys(agentFields).length > 0) {
         [updated] = await tx
@@ -79,6 +83,7 @@ export async function PATCH(
             : []
           : undefined,
       });
+      await recordPublication(tx, id, before, user?.id ?? null);
       return updated;
     });
 

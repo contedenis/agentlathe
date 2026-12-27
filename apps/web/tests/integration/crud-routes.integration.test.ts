@@ -9,7 +9,11 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
+const session = vi.hoisted(() => ({
+  user: null as { id: string; name: string } | null,
+}));
 vi.mock("@/lib/auth", () => ({
+  getSessionUser: async () => session.user,
   requireRole: async () => ({
     user: {
       id: "00000000-0000-4000-8000-000000000001",
@@ -31,6 +35,9 @@ let container: StartedPostgreSqlContainer;
 let dbModule: typeof import("@agentlathe/db");
 let agentsRoute: typeof import("../../app/api/agents/route");
 let agentRoute: typeof import("../../app/api/agents/[id]/route");
+let draftRoute: typeof import("../../app/api/agents/[id]/draft/route");
+let publishRoute: typeof import("../../app/api/agents/[id]/draft/publish/route");
+let publicationsRoute: typeof import("../../app/api/agents/[id]/publications/route");
 let toolsRoute: typeof import("../../app/api/tools/route");
 let toolRoute: typeof import("../../app/api/tools/[id]/route");
 let skillsRoute: typeof import("../../app/api/skills/route");
@@ -89,6 +96,13 @@ describe("CRUD routes (requires Docker)", () => {
 
     agentsRoute = await import("../../app/api/agents/route");
     agentRoute = await import("../../app/api/agents/[id]/route");
+    draftRoute = await import("../../app/api/agents/[id]/draft/route");
+    publicationsRoute = await import(
+      "../../app/api/agents/[id]/publications/route"
+    );
+    publishRoute = await import(
+      "../../app/api/agents/[id]/draft/publish/route"
+    );
     toolsRoute = await import("../../app/api/tools/route");
     toolRoute = await import("../../app/api/tools/[id]/route");
     skillsRoute = await import("../../app/api/skills/route");
@@ -105,6 +119,280 @@ describe("CRUD routes (requires Docker)", () => {
   afterAll(async () => {
     await dbModule.closePool();
     await container.stop();
+  });
+
+  describe("agent drafts", () => {
+    const base = {
+      model: "test/model",
+      systemPrompt: null,
+      maxSteps: 20,
+      skillIds: [],
+      toolIds: [],
+      subAgentIds: [],
+      mcpTools: [],
+      knowledge: [],
+    };
+
+    function putDraft(id: string, revision: number | null, change = {}) {
+      return draftRoute.PUT(
+        jsonRequest(`http://test/api/agents/${id}/draft`, "PUT", {
+          config: { ...base, ...change },
+          base,
+          revision,
+        }),
+        withParams(id),
+      );
+    }
+
+    async function startDraft(id: string, change = {}): Promise<number> {
+      const res = await putDraft(id, null, change);
+      return (await res.json()).revision;
+    }
+
+    async function readDraft(id: string) {
+      const res = await draftRoute.GET(
+        new Request(`http://test/api/agents/${id}/draft`),
+        withParams(id),
+      );
+      return res.json();
+    }
+
+    function publish(id: string, revision: number) {
+      return publishRoute.POST(
+        jsonRequest(`http://test/api/agents/${id}/draft/publish`, "POST", {
+          revision,
+        }),
+        withParams(id),
+      );
+    }
+
+    async function patchAgent(id: string, body: object) {
+      const res = await agentRoute.PATCH(
+        jsonRequest(`http://test/api/agents/${id}`, "PATCH", body),
+        withParams(id),
+      );
+      expect(res.status).toBe(200);
+    }
+
+    it("saves a draft without touching the published agent, and refuses a stale revision", async () => {
+      const agent = await createAgent("drafted agent");
+
+      const revision = await startDraft(agent.id, { maxSteps: 5 });
+
+      const updated = await putDraft(agent.id, revision, { maxSteps: 6 });
+      expect(await updated.json()).toMatchObject({ revision: revision + 1 });
+
+      expect((await putDraft(agent.id, revision)).status).toBe(409);
+      expect((await putDraft(agent.id, null)).status).toBe(409);
+
+      expect(await readDraft(agent.id)).toMatchObject({
+        published: { maxSteps: 20 },
+        draft: { config: { maxSteps: 6 }, revision: revision + 1 },
+      });
+    });
+
+    it("a discarded draft cannot be brought back by a stale save, nor a newer one discarded", async () => {
+      const agent = await createAgent("discarded draft agent");
+      const revision = await startDraft(agent.id, { maxSteps: 5 });
+      const discard = (revision: number) =>
+        draftRoute.DELETE(
+          jsonRequest(`http://test/api/agents/${agent.id}/draft`, "DELETE", {
+            revision,
+          }),
+          withParams(agent.id),
+        );
+
+      expect((await discard(revision + 1)).status).toBe(409);
+      expect((await discard(revision)).status).toBe(204);
+      expect((await putDraft(agent.id, revision)).status).toBe(409);
+
+      await startDraft(agent.id, { maxSteps: 6 });
+      expect((await putDraft(agent.id, revision)).status).toBe(409);
+      expect((await publish(agent.id, revision)).status).toBe(409);
+      expect((await discard(revision)).status).toBe(409);
+      expect(await readDraft(agent.id)).toMatchObject({
+        published: { maxSteps: 20 },
+        draft: { config: { maxSteps: 6 } },
+      });
+    });
+
+    it("rejects an empty model, a step limit out of range and the agent as its own sub-agent", async () => {
+      const agent = await createAgent("invalid draft agent");
+
+      for (const change of [
+        { model: " " },
+        { maxSteps: 201 },
+        { subAgentIds: [agent.id] },
+      ])
+        expect((await putDraft(agent.id, null, change)).status).toBe(400);
+    });
+
+    it("publishes the draft's edits and keeps what was published meanwhile", async () => {
+      const [agent, child, tool] = await Promise.all([
+        createAgent("published draft agent"),
+        createAgent("published draft child"),
+        createTool("published draft tool"),
+      ]);
+      const revision = await startDraft(agent.id, {
+        systemPrompt: "From the draft.",
+        toolIds: [tool.id],
+        subAgentIds: [child.id],
+      });
+      await patchAgent(agent.id, { maxSteps: 8, description: "Kept." });
+
+      expect((await publish(agent.id, revision + 1)).status).toBe(409);
+      expect((await publish(agent.id, revision)).status).toBe(200);
+
+      expect(await readDraft(agent.id)).toEqual({
+        published: {
+          ...base,
+          systemPrompt: "From the draft.",
+          maxSteps: 8,
+          toolIds: [tool.id],
+          subAgentIds: [child.id],
+        },
+        draft: null,
+      });
+      const res = await agentRoute.GET(
+        new Request(`http://test/api/agents/${agent.id}`),
+        withParams(agent.id),
+      );
+      expect(await res.json()).toMatchObject({ description: "Kept." });
+    });
+
+    it("refuses to publish over a field that changed in both", async () => {
+      const agent = await createAgent("conflicting draft agent");
+      const revision = await startDraft(agent.id, { maxSteps: 5 });
+      await patchAgent(agent.id, { maxSteps: 8 });
+
+      expect((await publish(agent.id, revision)).status).toBe(409);
+      expect(await readDraft(agent.id)).toMatchObject({
+        published: { maxSteps: 8 },
+        draft: { config: { maxSteps: 5 } },
+      });
+    });
+
+    async function history(id: string) {
+      const res = await publicationsRoute.GET(
+        new Request(`http://test/api/agents/${id}/publications`),
+        withParams(id),
+      );
+      return res.json();
+    }
+
+    it("keeps every published version, with who published it and what changed", async () => {
+      const agent = await createAgent("history agent");
+      const [author] = await dbModule.db
+        .insert(dbModule.users)
+        .values({ name: "Ana", email: "ana@agentlathe.test", role: "editor" })
+        .returning();
+      const revision = await startDraft(agent.id, { maxSteps: 5 });
+      session.user = author;
+      try {
+        expect((await publish(agent.id, revision)).status).toBe(200);
+      } finally {
+        session.user = null;
+      }
+      await patchAgent(agent.id, { description: "Not part of a version." });
+      await patchAgent(agent.id, { systemPrompt: "Through the API." });
+
+      const { publications } = await history(agent.id);
+      expect(publications).toMatchObject([
+        {
+          changes: ["systemPrompt"],
+          publishedBy: null,
+          build: { maxSteps: 5, systemPrompt: "Through the API." },
+        },
+        {
+          changes: ["maxSteps"],
+          publishedBy: "Ana",
+          build: { maxSteps: 5, systemPrompt: null },
+        },
+        { changes: null, build: { maxSteps: 20 } },
+      ]);
+
+      await dbModule.forgetSubject(author.id);
+      expect((await history(agent.id)).publications[1].publishedBy).toBeNull();
+    });
+
+    it("keeps the version an agent had before its history started", async () => {
+      const [agent] = await dbModule.db
+        .insert(dbModule.agents)
+        .values({ name: "older agent", slug: "older-agent", model: "test/old" })
+        .returning();
+      expect(await history(agent.id)).toEqual({ publications: [], names: {} });
+
+      await patchAgent(agent.id, { model: "test/new" });
+
+      const { publications } = await history(agent.id);
+      expect(publications).toMatchObject([
+        { changes: ["model"], build: { model: "test/new" } },
+        {
+          changes: null,
+          build: { model: "test/old" },
+          publishedAt: agent.updatedAt.toISOString(),
+        },
+      ]);
+    });
+
+    it("leaves out of an old version what was deleted or is inactive, by name", async () => {
+      const [agent, gone, off, kept] = await Promise.all([
+        createAgent("restored agent"),
+        createTool("deleted history tool"),
+        createTool("inactive history tool"),
+        createTool("kept history tool"),
+      ]);
+      await patchAgent(agent.id, { toolIds: [gone.id, off.id, kept.id] });
+      await patchAgent(agent.id, { toolIds: [] });
+      await dbModule.db
+        .delete(dbModule.tools)
+        .where(eq(dbModule.tools.id, gone.id));
+      await dbModule.db
+        .update(dbModule.tools)
+        .set({ isActive: false })
+        .where(eq(dbModule.tools.id, off.id));
+
+      const { publications, names } = await history(agent.id);
+      expect(publications[1].build.toolIds).toEqual([kept.id]);
+      expect(publications[1].leftOut.sort()).toEqual([
+        "deleted history tool",
+        "inactive history tool",
+      ]);
+      expect(names[kept.id]).toBe("kept history tool");
+
+      await patchAgent(agent.id, { toolIds: [off.id] });
+      expect((await history(agent.id)).publications).toMatchObject([
+        { isPublished: true, build: { toolIds: [] } },
+        { isPublished: false },
+        { isPublished: false },
+        { isPublished: false },
+      ]);
+
+      await patchAgent(agent.id, { toolIds: [kept.id] });
+      await dbModule.db
+        .delete(dbModule.tools)
+        .where(eq(dbModule.tools.id, kept.id));
+      expect((await history(agent.id)).publications[0].isPublished).toBe(true);
+    });
+
+    it("drops from the draft what was deleted since", async () => {
+      const [agent, tool] = await Promise.all([
+        createAgent("pruned draft agent"),
+        createTool("pruned draft tool"),
+      ]);
+      const revision = await startDraft(agent.id, {
+        maxSteps: 5,
+        toolIds: [tool.id],
+      });
+      await dbModule.db
+        .delete(dbModule.tools)
+        .where(eq(dbModule.tools.id, tool.id));
+
+      expect(await readDraft(agent.id)).toMatchObject({
+        draft: { config: { toolIds: [] } },
+      });
+      expect((await publish(agent.id, revision)).status).toBe(200);
+    });
   });
 
   describe("agents", () => {

@@ -161,7 +161,7 @@ function existingAgentTools(catalog: BuilderCatalog, agent: AgentContext) {
     }),
     propose_agent_changes: builderTool({
       description:
-        "Presents the agent's complete configuration with your changes applied. The person sees what changed and loads it into the edit form to review and save; nothing is saved by this call. Send every field, changed or not: what you leave out of a list is removed.",
+        "Presents the agent's complete configuration with your changes applied. The person sees what changed and loads it into the agent's draft to test and publish; nothing is saved by this call. Send every field, changed or not: what you leave out of a list is removed.",
       inputSchema: agentChangesSchema,
       execute: async (proposal) => {
         const [problems, review] = await Promise.all([

@@ -21,6 +21,7 @@ import {
 import {
   AGENT_RUN_CALL_KINDS,
   AGENT_RUN_SOURCES,
+  type AgentBuild,
   API_KEY_KINDS,
   CHAT_ACCESS,
   DEFAULT_AGENT_RUN_TTL_DAYS,
@@ -158,6 +159,48 @@ export const agentVersions = pgTable(
   ],
 );
 
+export const agentPublications = pgTable(
+  "agent_publications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    build: jsonb("build").$type<AgentBuild>().notNull(),
+    names: jsonb("names").$type<Record<string, string>>().notNull(),
+    publishedBy: uuid("published_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("agent_publications_agent_id_created_at_idx").on(
+      table.agentId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const agentDrafts = pgTable("agent_drafts", {
+  agentId: uuid("agent_id")
+    .primaryKey()
+    .references(() => agents.id, { onDelete: "cascade" }),
+  config: jsonb("config").$type<AgentBuild>().notNull(),
+  base: jsonb("base").$type<AgentBuild>().notNull(),
+  revision: integer("revision").notNull().default(1),
+  updatedBy: uuid("updated_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const schedules = pgTable(
   "schedules",
   {
@@ -233,6 +276,10 @@ export const agentRuns = pgTable(
     apiKeyId: uuid("api_key_id").references((): AnyPgColumn => apiKeys.id, {
       onDelete: "set null",
     }),
+    replayOfRunId: uuid("replay_of_run_id").references(
+      (): AnyPgColumn => agentRuns.id,
+      { onDelete: "set null" },
+    ),
     source: text("source").notNull(),
     threadId: text("thread_id"),
     subjectId: text("subject_id"),
@@ -263,6 +310,7 @@ export const agentRuns = pgTable(
     index("agent_runs_schedule_id_idx").on(table.scheduleId),
     index("agent_runs_user_id_idx").on(table.userId),
     index("agent_runs_api_key_id_idx").on(table.apiKeyId),
+    index("agent_runs_replay_of_run_id_idx").on(table.replayOfRunId),
     check(
       "agent_runs_source_check",
       sql`${table.source} in (${sqlInList(AGENT_RUN_SOURCES)})`,
@@ -1235,7 +1283,7 @@ export const apiKeyAgents = pgTable(
   ],
 );
 
-export const agentsRelations = relations(agents, ({ many }) => ({
+export const agentsRelations = relations(agents, ({ many, one }) => ({
   agentSkills: many(agentSkills),
   agentTools: many(agentTools),
   agentMcpTools: many(agentMcpTools),
@@ -1243,10 +1291,22 @@ export const agentsRelations = relations(agents, ({ many }) => ({
   parentAgents: many(agentSubAgents, { relationName: "child" }),
   agentRuns: many(agentRuns),
   versions: many(agentVersions),
+  draft: one(agentDrafts),
   criteria: many(agentCriteria),
   schedules: many(schedules),
   memoryStores: many(memoryStores),
   knowledge: many(agentKnowledge),
+}));
+
+export const agentDraftsRelations = relations(agentDrafts, ({ one }) => ({
+  agent: one(agents, {
+    fields: [agentDrafts.agentId],
+    references: [agents.id],
+  }),
+  author: one(users, {
+    fields: [agentDrafts.updatedBy],
+    references: [users.id],
+  }),
 }));
 
 export const agentVersionsRelations = relations(

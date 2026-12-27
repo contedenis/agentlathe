@@ -85,6 +85,54 @@ describe("seedRuns (requires Docker)", () => {
     }
   });
 
+  it("gives Ticket classifier one draft, a history that ends on what is published, and runs with real-looking calls", async () => {
+    const { seedDemo } = await import("../../src/seed-demo");
+    await seedDemo();
+
+    const agent = await db.query.agents.findFirst({
+      where: eq(schema.agents.name, "Ticket classifier"),
+      with: { agentTools: true, agentSkills: true },
+    });
+    if (!agent) throw new Error("Ticket classifier was not seeded");
+    const published = {
+      model: agent.model,
+      systemPrompt: agent.systemPrompt,
+      maxSteps: agent.maxSteps,
+      skillIds: agent.agentSkills.map((link) => link.skillId),
+      toolIds: agent.agentTools.map((link) => link.toolId),
+      subAgentIds: [],
+      mcpTools: [],
+      knowledge: [],
+    };
+    const history = await db
+      .select()
+      .from(schema.agentPublications)
+      .orderBy(schema.agentPublications.createdAt);
+    expect(history).toHaveLength(3);
+    expect(history.every((row) => row.agentId === agent.id)).toBe(true);
+    expect(history.at(-1)?.build).toEqual(published);
+    const drafts = await db.select().from(schema.agentDrafts);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({ agentId: agent.id, base: published });
+    expect(drafts[0].config).toEqual({
+      ...published,
+      systemPrompt: expect.stringContaining("priority is always high"),
+    });
+
+    const outputs = await db
+      .select({ output: schema.runTranscripts.output })
+      .from(schema.runTranscripts)
+      .innerJoin(
+        schema.agentRuns,
+        eq(schema.agentRuns.id, schema.runTranscripts.runId),
+      )
+      .where(eq(schema.agentRuns.agentId, agent.id));
+    for (const { output } of outputs)
+      expect(JSON.stringify(output)).toMatch(
+        /"service":"(checkout-api|login-service)"/,
+      );
+  });
+
   it("gives the demo agents a scripted skill, and their runs transcripts, verdicts and open notes", async () => {
     const { seedDemo } = await import("../../src/seed-demo");
     await seedDemo();

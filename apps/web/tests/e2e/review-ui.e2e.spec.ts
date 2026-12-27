@@ -152,7 +152,7 @@ test.describe("review UI", () => {
       }),
     ).toBeVisible();
 
-    const fixDraftsHeader = page.getByRole("tab", { name: /^Fix drafts/ });
+    const fixDraftsHeader = page.getByRole("tab", { name: /^Fix notes/ });
     await expect(fixDraftsHeader.getByText("1 open")).toBeVisible();
 
     await page.getByRole("button", { name: "Edit" }).click();
@@ -239,20 +239,30 @@ test.describe("review UI", () => {
     ).toBeVisible();
     await expect(page.getByText("active", { exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: "Edit" }).click();
-    await page.waitForURL(`/agents/${editableAgentId}/edit`);
+    await page.locator("#build-max-steps").fill("42");
+    await page.getByRole("button", { name: "Review and publish" }).click();
+    await page
+      .getByRole("dialog", { name: /^Publish 1 change/ })
+      .getByRole("button", { name: "Publish" })
+      .click();
+    await expect(
+      page.getByText("Published. Everyone now gets this version."),
+    ).toBeVisible();
 
     const newDescription = `Edited description ${STAMP}`;
+    await page.getByRole("tab", { name: "Settings" }).click();
     await page.locator("#description").fill(newDescription);
-    await page.locator("#maxSteps").fill("42");
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await expect(
+      page.getByText("Settings saved. They apply now."),
+    ).toBeVisible();
 
+    await page.goto(`/agents/${editableAgentId}/edit`);
     await page.waitForURL(`/agents/${editableAgentId}`);
-    await expect(page.getByText("Agent updated.")).toBeVisible();
-    await page.getByRole("tab", { name: "Configuration" }).click();
-    await expect(page.locator("dd", { hasText: newDescription })).toBeVisible();
-    await expect(page.locator("dd", { hasText: /^42$/ })).toBeVisible();
+    await expect(page.getByText(newDescription).first()).toBeVisible();
+    await expect(page.locator("#build-max-steps")).toHaveValue("42");
 
+    await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("button", { name: "Deactivate" }).click();
     await expect(page.getByText("Deactivated.")).toBeVisible();
     await expect(page.getByText("inactive", { exact: true })).toBeVisible();

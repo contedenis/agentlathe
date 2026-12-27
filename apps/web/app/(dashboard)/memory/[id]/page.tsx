@@ -95,7 +95,7 @@ export default async function MemoryStorePage({
         <Button
           variant="outline"
           nativeButton={false}
-          render={<Link href={`/agents/${store.owner.id}/edit`} />}
+          render={<Link href={`/agents/${store.owner.id}?tab=settings`} />}
         >
           Configure in the agent
         </Button>

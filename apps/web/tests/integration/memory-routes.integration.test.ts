@@ -16,6 +16,7 @@ import {
 vi.mock("next/server", () => ({ after: vi.fn() }));
 const caller = vi.hoisted(() => ({ role: "admin" }));
 vi.mock("@/lib/auth", () => ({
+  getSessionUser: async () => null,
   requireRole: async (_req: Request, minimum: string) =>
     caller.role === "admin" || minimum !== "admin"
       ? {

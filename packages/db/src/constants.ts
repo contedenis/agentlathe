@@ -4,6 +4,7 @@ export const AGENT_RUN_SOURCES = [
   "mcp",
   "schedule",
   "chat",
+  "draft",
 ] as const;
 export type AgentRunSource = (typeof AGENT_RUN_SOURCES)[number];
 
@@ -183,6 +184,24 @@ export type KnowledgeMediaType = (typeof KNOWLEDGE_MEDIA_TYPES)[number];
 
 export const KNOWLEDGE_MODES = ["search", "always"] as const;
 export type KnowledgeMode = (typeof KNOWLEDGE_MODES)[number];
+
+export type AgentLinks = {
+  skillIds: string[];
+  toolIds: string[];
+  subAgentIds: string[];
+  mcpTools: Array<{
+    serverId: string;
+    toolName: string;
+    needsApproval: boolean;
+  }>;
+  knowledge: Array<{ collectionId: string; mode: KnowledgeMode }>;
+};
+
+export type AgentBuild = AgentLinks & {
+  model: string;
+  systemPrompt: string | null;
+  maxSteps: number;
+};
 
 export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 export const CHUNK_SIZE = 800;

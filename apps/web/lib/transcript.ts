@@ -1,4 +1,4 @@
-import type { UIMessage } from "@agentlathe/runner/chat-ui";
+import { isToolUIPart, type UIMessage } from "@agentlathe/runner/chat-ui";
 
 type MessagePart = UIMessage["parts"][number];
 type AnyRecord = Record<string, unknown>;
@@ -167,6 +167,14 @@ function partsOf(content: unknown, outputs: Map<string, unknown>) {
   return parts;
 }
 
+export function settleDenial(part: MessagePart): MessagePart {
+  return isToolUIPart(part) &&
+    part.state === "approval-responded" &&
+    part.approval.approved === false
+    ? ({ ...part, state: "output-denied" } as MessagePart)
+    : part;
+}
+
 // Ids are synthesized by position, which is stable because a transcript never changes.
 export function toTranscriptMessages(
   value: unknown,
@@ -184,7 +192,7 @@ export function toTranscriptMessages(
     const id =
       typeof item.id === "string" && item.id ? item.id : `${idPrefix}-${index}`;
     const parts = Array.isArray(item.parts)
-      ? (item.parts.filter(isRecord) as MessagePart[])
+      ? (item.parts.filter(isRecord) as MessagePart[]).map(settleDenial)
       : [
           ...partsOf(item.content, outputs),
           ...openAIToolParts(item.tool_calls, outputs),

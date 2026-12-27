@@ -3,7 +3,9 @@ import { generateApiKeyToken } from "./api-key-tokens";
 import { isMain } from "./cli-entry";
 import { db } from "./client";
 import {
+  type AgentBuild,
   DEFAULT_MEMORY_PURPOSES,
+  type KnowledgeMode,
   type MemoryScope,
   memoryPartitionKey,
   type ScheduleFrequency,
@@ -13,8 +15,10 @@ import { agentAskToolName, agentSlug } from "./naming";
 import {
   agentChatGroups,
   agentCriteria,
+  agentDrafts,
   agentKnowledge,
   agentMcpTools,
+  agentPublications,
   agentSkills,
   agentSubAgents,
   agents,
@@ -649,6 +653,107 @@ async function seedDemoChat() {
   );
 }
 
+const DRAFT_AGENT = "Ticket classifier";
+const DRAFT_RULE =
+  "Check the status of the service a report names before you set the priority. If it is in an outage, partial or major, the priority is always high.";
+const DRAFT_CRITERION = {
+  question:
+    "Does the priority match the status of the service: high when it is in an outage?",
+  passDescription:
+    "The service is in an outage and the priority is high, or no tool result shows an outage.",
+  failDescription:
+    "A tool result shows the service in a partial or major outage and the priority is medium or low.",
+};
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+async function seedDemoDraft() {
+  const agent = await db.query.agents.findFirst({
+    where: eq(agents.name, DRAFT_AGENT),
+    columns: { id: true, model: true, systemPrompt: true, maxSteps: true },
+    with: {
+      agentSkills: { with: { skill: { columns: { id: true, name: true } } } },
+      agentTools: { with: { tool: { columns: { id: true, name: true } } } },
+      subAgents: { columns: { childId: true } },
+      agentMcpTools: {
+        columns: { serverId: true, toolName: true, needsApproval: true },
+      },
+      knowledge: { columns: { collectionId: true, mode: true } },
+    },
+  });
+  if (!agent) return;
+  const [[draft], [publication]] = await Promise.all([
+    db
+      .select({ id: agentDrafts.agentId })
+      .from(agentDrafts)
+      .where(eq(agentDrafts.agentId, agent.id)),
+    db
+      .select({ id: agentPublications.id })
+      .from(agentPublications)
+      .where(eq(agentPublications.agentId, agent.id))
+      .limit(1),
+  ]);
+  if (draft || publication) return;
+
+  const linked = [
+    ...agent.agentSkills.map((link) => link.skill),
+    ...agent.agentTools.map((link) => link.tool),
+  ];
+  const published: AgentBuild = {
+    model: agent.model,
+    systemPrompt: agent.systemPrompt,
+    maxSteps: agent.maxSteps,
+    skillIds: agent.agentSkills.map((link) => link.skill.id),
+    toolIds: agent.agentTools.map((link) => link.tool.id),
+    subAgentIds: agent.subAgents.map((link) => link.childId),
+    mcpTools: agent.agentMcpTools,
+    knowledge: agent.knowledge.map((link) => ({
+      collectionId: link.collectionId,
+      mode: link.mode as KnowledgeMode,
+    })),
+  };
+  const versions: Array<{ daysAgo: number; build: AgentBuild }> = [
+    {
+      daysAgo: 24,
+      build: {
+        ...published,
+        systemPrompt:
+          "You classify support reports. Return a category (bug, question, feature request) and a priority (low, medium, high).",
+        maxSteps: 4,
+        skillIds: [],
+        toolIds: [],
+      },
+    },
+    { daysAgo: 12, build: { ...published, maxSteps: 4, toolIds: [] } },
+    { daysAgo: 5, build: published },
+  ];
+  await db.transaction(async (tx) => {
+    await tx.insert(agentPublications).values(
+      versions.map(({ daysAgo, build }) => ({
+        agentId: agent.id,
+        build,
+        names: Object.fromEntries(linked.map(({ id, name }) => [id, name])),
+        createdAt: new Date(Date.now() - daysAgo * DAY_MS),
+      })),
+    );
+    await tx
+      .insert(agentCriteria)
+      .values({ agentId: agent.id, ...DRAFT_CRITERION });
+    await tx.insert(agentDrafts).values({
+      agentId: agent.id,
+      base: published,
+      config: {
+        ...published,
+        systemPrompt: [published.systemPrompt, DRAFT_RULE]
+          .filter(Boolean)
+          .join("\n\n"),
+      },
+    });
+  });
+  console.log(
+    `seed-demo: ${versions.length} published versions of ${DRAFT_AGENT} and a draft that changes its prompt, with a criterion to judge it; try a run with it after seed:runs.`,
+  );
+}
+
 export async function seedDemo() {
   const [existing] = await db
     .select({ id: agents.id })
@@ -664,6 +769,7 @@ export async function seedDemo() {
     await seedDemoScript();
     await seedDemoChat();
     await seedDemoMcpKey();
+    await seedDemoDraft();
     return;
   }
 
@@ -784,6 +890,7 @@ export async function seedDemo() {
   await seedDemoScript();
   await seedDemoChat();
   await seedDemoMcpKey();
+  await seedDemoDraft();
 }
 
 if (isMain(import.meta.url)) {

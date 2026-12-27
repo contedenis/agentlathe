@@ -58,9 +58,51 @@ type Capability = {
 
 type Criterion = { id: string; question: string; appliesWhen: string | null };
 
-type Scenario = { ask: string; good: string; bad: string; note: string };
+type Scenario = {
+  ask: string;
+  good: string;
+  bad: string;
+  note: string;
+  calls?: Record<string, { input: Record<string, unknown>; output: unknown }>;
+};
+
+const STATUS_TOOL = httpToolName("Check service status");
 
 const SCENARIOS: Record<string, Scenario[]> = {
+  "Ticket classifier": [
+    {
+      ask: "Classify this report: checkout-api returns a 502 to every customer since 9:40.",
+      good: "**Bug, high priority.** checkout-api is in a major outage since 9:40 and it affects every customer.",
+      bad: "**Bug, medium priority.** The API returns a 502; the report mentions no data loss.",
+      note: "checkout-api was in a major outage and got medium. The prompt never says that an outage means high priority.",
+      calls: {
+        [STATUS_TOOL]: {
+          input: { service: "checkout-api" },
+          output: {
+            service: "checkout-api",
+            status: "major_outage",
+            since: "09:40",
+          },
+        },
+      },
+    },
+    {
+      ask: "Classify this report: login-service rejects valid passwords for customers in Europe.",
+      good: "**Bug, high priority.** login-service has a partial outage in Europe, so those customers cannot sign in.",
+      bad: "**Bug, low priority.** It only affects one region, and customers can reset their password.",
+      note: "A partial outage got low because it is one region. Any outage is high priority; say so in the prompt.",
+      calls: {
+        [STATUS_TOOL]: {
+          input: { service: "login-service" },
+          output: {
+            service: "login-service",
+            status: "partial_outage",
+            region: "eu-west",
+          },
+        },
+      },
+    },
+  ],
   "Support coordinator": [
     {
       ask: "I was charged twice for my order this morning. Can you fix it?",
@@ -332,11 +374,15 @@ function between(low: number, high: number): number {
   return Math.round((low + Math.random() * (high - low)) * 100) / 100;
 }
 
-function transcriptOutput(capabilities: Capability[], answer: string) {
+function transcriptOutput(
+  capabilities: Capability[],
+  answer: string,
+  recorded: Scenario["calls"],
+) {
   const calls = capabilities.map((cap, index) => ({
     toolCallId: `call_${index}`,
     toolName: cap.toolName,
-    input: cap.input,
+    input: recorded?.[cap.toolName]?.input ?? cap.input,
   }));
   return [
     ...(calls.length > 0
@@ -351,7 +397,12 @@ function transcriptOutput(capabilities: Capability[], answer: string) {
               type: "tool-result",
               toolCallId,
               toolName,
-              output: { type: "text", value: "(simulated result)" },
+              output: {
+                type: "text",
+                value: recorded?.[toolName]
+                  ? JSON.stringify(recorded[toolName].output)
+                  : "(simulated result)",
+              },
             })),
           },
         ]
@@ -426,8 +477,9 @@ export async function seedRuns() {
       const source = pick(profile.sources);
       const failed = Math.random() < 0.04;
 
+      const scenario = pick(SCENARIOS[profile.name] ?? GENERIC_SCENARIOS);
       const chosen = profile.capabilities.filter(
-        (cap) => Math.random() < cap.weight,
+        (cap) => scenario.calls?.[cap.toolName] || Math.random() < cap.weight,
       );
       const approvalCaps = chosen.filter((cap) => cap.needsApproval);
       const approvalsRequested = source === "mcp" ? approvalCaps.length : 0;
@@ -484,7 +536,6 @@ export async function seedRuns() {
           );
       verdictValues.push(...judged);
       if (!failed && dayOffset < DEFAULT_TRANSCRIPT_TTL_DAYS) {
-        const scenario = pick(SCENARIOS[profile.name] ?? GENERIC_SCENARIOS);
         const flagged = judged.some((verdict) => verdict.status === "fail");
         const ratedDown =
           person !== null && (flagged || Math.random() < DOWN_RATE);
@@ -494,6 +545,7 @@ export async function seedRuns() {
               source !== "mcp" || !cap.needsApproval || grantedCaps.has(cap),
           ),
           flagged || ratedDown ? scenario.bad : scenario.good,
+          scenario.calls,
         );
         transcriptValues.push({
           runId,

@@ -68,7 +68,7 @@ beforeEach(() => {
 const finalResult = (text: string) => ({
   text,
   content: [],
-  response: { messages: [] },
+  responseMessages: [],
 });
 
 const approvalResult = (toolName: string, approvalId: string) => ({
@@ -81,7 +81,7 @@ const approvalResult = (toolName: string, approvalId: string) => ({
       toolCall: { toolName, input: { q: 1 } },
     },
   ],
-  response: { messages: [{ role: "assistant", content: "may I?" }] },
+  responseMessages: [{ role: "assistant", content: "may I?" }],
 });
 
 const lastDecisions = () => {

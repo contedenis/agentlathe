@@ -241,6 +241,7 @@ export type RunRecorderOptions = {
   scheduleId?: string | null;
   userId?: string | null;
   apiKeyId?: string | null;
+  replayOfRunId?: string | null;
   onTranscriptSaved?: (runId: string) => void;
   onMemoryCommitted?: (partitions: MemoryPartitionRef[]) => void;
 };
@@ -254,6 +255,7 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
     scheduleId = null,
     userId = null,
     apiKeyId = null,
+    replayOfRunId = null,
     onTranscriptSaved,
     onMemoryCommitted,
   } = run;
@@ -262,7 +264,7 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
   const version = getSettings()
     .then((appSettings) =>
       isTrackingEnabled(source, appSettings)
-        ? resolveAgentVersion(agent.id)
+        ? resolveAgentVersion(agent.id, agent)
         : null,
     )
     .catch((err) => {
@@ -283,6 +285,7 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
         scheduleId,
         userId,
         apiKeyId,
+        replayOfRunId,
         model: agent.model,
         durationMs: elapsedMs,
         ...runStats,
@@ -293,7 +296,7 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
             : String(error)
           : null,
       });
-      if (memoryWrites.length > 0) {
+      if (memoryWrites.length > 0 && source !== "draft") {
         const committed = await commitMemoryWrites(memoryWrites, recorded);
         if (committed.length > 0)
           try {
@@ -307,7 +310,10 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
     attachTranscript: async (input, output, attachments = []) => {
       if (!recorded) return;
       const ownTraffic =
-        source === "dashboard" || source === "schedule" || source === "chat";
+        source === "dashboard" ||
+        source === "draft" ||
+        source === "schedule" ||
+        source === "chat";
       if (!ownTraffic && !agent.recordTraffic) return;
       const runId = recorded;
       if (!(await saveRunTranscript(runId, input, output))) return;

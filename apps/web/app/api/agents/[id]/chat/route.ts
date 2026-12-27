@@ -7,6 +7,7 @@ import {
   type UIMessage,
 } from "@agentlathe/runner";
 import { z } from "zod";
+import { applyDraft, DRAFT_CONFLICT, getDraftState } from "@/lib/agent-drafts";
 import { isUuid, parseBody } from "@/lib/api-helpers";
 import { blobShaFrom } from "@/lib/attachment-policy";
 import { fileParts, resolveBlobAttachments } from "@/lib/attachments";
@@ -18,6 +19,7 @@ const chatBodySchema = z.object({
   threadId: z.string().max(200).optional(),
   subjectId: z.string().trim().max(RUN_LABEL_MAX_LENGTH).optional(),
   memoryKey: z.string().trim().max(RUN_LABEL_MAX_LENGTH).optional(),
+  draftRevision: z.number().int().nullable().optional(),
 });
 
 export async function POST(
@@ -47,21 +49,31 @@ export async function POST(
       { status: 400 },
     );
 
-  const [agent, user] = await Promise.all([
+  const { draftRevision } = parsed.data;
+  const [published, user, state] = await Promise.all([
     loadActiveAgent(id),
     getSessionUser(req.headers),
+    draftRevision === undefined ? null : getDraftState(id),
   ]);
-  if (!agent)
+  if (!published)
     return Response.json(
       { error: "Agent not found or inactive." },
       { status: 404 },
     );
+  const draft = state?.draft;
+  if (
+    draftRevision !== undefined &&
+    (!draft || draft.revision !== draftRevision)
+  )
+    return Response.json({ error: DRAFT_CONFLICT }, { status: 409 });
+  const agent =
+    state && draft ? applyDraft(published, state.published, draft) : published;
 
   // No thread row to look up: the id only groups runs and the client hands it back.
   const threadId = parsed.data.threadId ?? crypto.randomUUID();
   const recorder = createRecorder({
     agent,
-    source: "dashboard",
+    source: draft ? "draft" : "dashboard",
     threadId,
     subjectId: parsed.data.subjectId || null,
     userId: user?.id ?? null,

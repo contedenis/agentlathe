@@ -563,7 +563,7 @@ describe("EvaluationPanel empty states", () => {
       screen.getByRole("link", {
         name: "Turn on external traffic recording",
       }),
-    ).toHaveAttribute("href", "/agents/agent-1/edit");
+    ).toHaveAttribute("href", "/agents/agent-1?tab=settings");
     expect(
       screen.queryByRole("button", { name: "Re-evaluate" }),
     ).not.toBeInTheDocument();

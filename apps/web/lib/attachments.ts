@@ -277,19 +277,25 @@ export function resolveChatAttachments(
   });
 }
 
+const isRemoteImage = (part: FilePart) =>
+  part.url.startsWith("https://") && part.mediaType.startsWith("image/");
+
 export async function resolveBlobAttachments(
   messages: UIMessage[],
   modalities: string[] | null,
+  { remoteImages = false } = {},
 ): Promise<UIMessage[]> {
   const blobs = await getBlobs(
     fileParts(messages).flatMap((part) => blobShaFrom(part.url) ?? []),
   );
   return mapFileParts(
     messages,
-    (part) => blobShaFrom(part.url),
+    (part) =>
+      remoteImages && isRemoteImage(part) ? part.url : blobShaFrom(part.url),
     async (part) => {
       const sha = blobShaFrom(part.url);
-      const blob = sha ? blobs.get(sha) : undefined;
+      if (!sha) return part;
+      const blob = blobs.get(sha);
       const name = part.filename ?? "file";
       if (!blob) return missing(name);
       return toUIPart(await deliver({ filename: name, ...blob }, modalities));

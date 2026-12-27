@@ -525,7 +525,7 @@ export default async function MetricsPage({
                   .map((row) => (
                     <div key={row.agentId} className="text-sm">
                       <Link
-                        href={`/agents/${row.agentId}/edit`}
+                        href={`/agents/${row.agentId}`}
                         className="font-medium hover:text-primary"
                       >
                         {row.agentName}

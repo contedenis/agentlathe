@@ -704,6 +704,7 @@ describe("db integration (requires Docker)", () => {
         "Data assistant",
         "Support coordinator",
         "Support coordinator",
+        "Ticket classifier",
       ]);
       expect(
         criteria.every((row) => row.passDescription && row.failDescription),

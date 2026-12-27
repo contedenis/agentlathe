@@ -64,7 +64,7 @@ function CheckboxList({
     return <p className="text-sm text-muted-foreground">{emptyLabel}</p>;
   }
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-1.5">
       {items.map((item) => {
         const inputId = `${idPrefix}-${item.id}`;
         return (
@@ -156,7 +156,7 @@ function McpServerSection({
               className="mb-2 h-7"
             />
           )}
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-1.5">
             {(() => {
               if (tools.length === 0) {
                 return (

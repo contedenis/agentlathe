@@ -3,6 +3,8 @@ import { deleteBlobsIfUnused } from "./attachments";
 import { db } from "./client";
 import { deleteObjects } from "./object-storage";
 import {
+  agentDrafts,
+  agentPublications,
   agentRuns,
   apiKeys,
   chatAttachments,
@@ -154,6 +156,14 @@ export async function forgetSubject(
       .update(runFeedback)
       .set({ reviewedByUserId: null })
       .where(sql`${runFeedback.reviewedByUserId}::text = ${subjectId}`);
+    await tx
+      .update(agentDrafts)
+      .set({ updatedBy: null })
+      .where(sql`${agentDrafts.updatedBy}::text = ${subjectId}`);
+    await tx
+      .update(agentPublications)
+      .set({ publishedBy: null })
+      .where(sql`${agentPublications.publishedBy}::text = ${subjectId}`);
     const storageKeys = await deleteBlobsIfUnused(
       [...runBlobs, ...chatBlobs].map((row) => row.sha256),
       tx,

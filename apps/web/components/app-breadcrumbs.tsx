@@ -25,6 +25,7 @@ const SECTION_LABELS: Record<string, string> = {
 const LEAF_LABELS: Record<string, string> = {
   new: "New",
   edit: "Edit",
+  try: "Try with draft",
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i;

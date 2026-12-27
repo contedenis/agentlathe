@@ -44,6 +44,7 @@ const TRACK_COLUMN = {
   mcp: "trackMcpRuns",
   schedule: "trackScheduleRuns",
   chat: "trackChatRuns",
+  draft: "trackDashboardRuns",
 } as const satisfies Record<AgentRunSource, keyof TrackingFlags>;
 
 export function isTrackingEnabled(
@@ -120,6 +121,7 @@ export type AgentRunRecord = {
   scheduleId?: string | null;
   userId?: string | null;
   apiKeyId?: string | null;
+  replayOfRunId?: string | null;
   source: AgentRunSource;
   threadId?: string | null;
   subjectId?: string | null;

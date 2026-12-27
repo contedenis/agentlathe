@@ -295,7 +295,7 @@ export function RunWorkspace({
                 />
               </TabsTrigger>
               <TabsTrigger value="fix-drafts">
-                Fix drafts{" "}
+                Fix notes{" "}
                 <CountBadge
                   count={openCount}
                   label="open"

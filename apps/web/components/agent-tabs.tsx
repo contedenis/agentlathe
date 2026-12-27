@@ -1,21 +1,27 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { type ReactNode, startTransition, useOptimistic } from "react";
 import { Tabs } from "@/components/ui/tabs";
 
-export function AgentTabs({
-  initialTab,
-  children,
-}: {
-  initialTab: string;
-  children: ReactNode;
-}) {
+const TABS = ["build", "settings", "evaluation", "connect"];
+
+export function AgentTabs({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const linked = useSearchParams().get("tab");
+  const [tab, setTab] = useOptimistic(linked);
+
+  function handleChange(value: string) {
+    startTransition(() => {
+      setTab(value);
+      router.replace(`?tab=${value}`, { scroll: false });
+    });
+  }
+
   return (
     <Tabs
-      defaultValue={initialTab}
-      onValueChange={(value) =>
-        window.history.replaceState(null, "", `?tab=${value}`)
-      }
+      value={TABS.find((value) => value === tab) ?? "build"}
+      onValueChange={handleChange}
     >
       {children}
     </Tabs>

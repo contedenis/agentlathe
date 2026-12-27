@@ -320,7 +320,7 @@ test.describe("agentlathe e2e flows", () => {
     await expect(page.getByText("Criterion created.")).toBeVisible();
     await expect(criterionDialog).not.toBeVisible();
 
-    await page.getByRole("tab", { name: "Playground" }).click();
+    await page.getByRole("tab", { name: "Build" }).click();
     const input = page.getByRole("textbox", {
       name: "Message",
       exact: true,

@@ -10,7 +10,7 @@ Everyone signs in through the instance's identity provider (see [Sign-in](DEPLOY
 - **Editor** — the rest of the dashboard: agents, tools, skills (their script read-only), knowledge, memory, schedules, runs, metrics and criteria.
 - **User** — no dashboard. The role is for the chat: a user sees the agents published for everyone or for one of their groups.
 
-**Groups**, at the bottom of **Users**, decide which agents each user sees in the chat. An admin creates a group and picks its members; each agent's **Chat** card, in its form, says who can talk to it: nobody (the default), everyone, or some groups. **Show its reasoning in the chat** (off by default) lets people open the model's reasoning, folded above the answer, when the model shares it; it often repeats the system prompt, the skills and what tools returned, so turn it on only for people who may read those. Editors and admins see every active agent. A user's personal API key reaches the same agents the user sees, and follows their groups as they change.
+**Groups**, at the bottom of **Users**, decide which agents each user sees in the chat. An admin creates a group and picks its members; each agent's **Chat** card, in its **Settings** tab, says who can talk to it: nobody (the default), everyone, or some groups. **Show its reasoning in the chat** (off by default) lets people open the model's reasoning, folded above the answer, when the model shares it; it often repeats the system prompt, the skills and what tools returned, so turn it on only for people who may read those. Editors and admins see every active agent. A user's personal API key reaches the same agents the user sees, and follows their groups as they change.
 
 On **Users**, the switch next to each account turns it off: it is signed out and cannot sign in again until turned back on. Changing a role also signs the account out, so the new role applies at once. You cannot change your own account; another admin can. The `ADMIN_EMAIL` account is made an active admin again whenever it signs in.
 
@@ -58,7 +58,32 @@ An agent is a name, a model slug, an optional system prompt, and a step budget. 
 
 In the UI: **Agents → New agent**. The model dropdown is populated from the provider's `/models` catalog — OpenRouter's by default. You do not have to start from an empty form: the [builder](#the-agent-builder) proposes an agent from what the instance already has.
 
-The agent page has four tabs: **Playground**, **Configuration**, **Evaluation** and **Connect**; the address carries the tab (`?tab=connect`), so a link opens the same one. In the Playground, **New conversation** clears the chat and starts a new thread.
+The agent page has four tabs: **Build**, **Settings**, **Evaluation** and **Connect**; the address carries the tab (`?tab=connect`), so a link opens the same one. **Runs** and **Metrics** open the agent's own, and **⋯** deactivates or deletes it.
+
+- **Build** is where you change what the agent does and try it: the editor (**Prompt**, **Tools**, **Knowledge**) next to a chat, the Playground. On a narrow window they are one pane with an **Edit** / **Test** switch. **New conversation** clears the chat and starts a new thread.
+- **Settings** holds the rest: name, ID, description, memory, who can chat with it, and recording and evaluation. **Save settings** applies them at once.
+
+**Drafts.** What you edit in Build is a draft: the agent's model, max steps, system prompt, skills, tools, MCP tools with their approvals, sub-agents and knowledge. People keep getting the published agent in the chat, `/v1`, MCP and schedules until you publish. **Test with** picks who answers in the chat beside it, the **Draft** or the **Published** agent, each with its own conversation. Sending a message to the draft saves it; **Save draft** saves it without one, and **Discard** deletes it.
+
+- An agent has one draft, shared by every editor. If someone else saved it after you opened the page, your save is refused instead of overwriting theirs: **See their changes** compares both before you replace yours.
+- The draft chooses which tools, skills and collections the agent uses. Editing a tool, a skill or a document itself still takes effect at once, for every agent that has it.
+- **In the chat beside the editor, its tools run for real.** A draft reads the agent's memory but saves nothing to it.
+- Its runs have the source **Draft**. They are recorded when Playground runs are and always keep their transcript, but they stay out of the metrics, the home page's activity and the review queue, are never judged automatically, and a failed one is not listed in **Needs attention** (a note you leave on one is).
+- `PATCH /api/agents/[id]` changes the published agent directly, without a draft.
+
+**Review and publish** lists what changes, with any MCP tool that loses its approval first, and applies the draft for everyone at once. If the published agent changed since the draft started (through the API, for example), publishing keeps that change; when both changed the same field, you choose which one stays.
+
+**History** lists the versions published, the 50 most recent, with who published each, when and what changed; a change made through the API is one too. **Compare and load** shows how one differs from what is in the editor and puts it in the draft, for you to try and publish: going back is another publish, so it also appears in the list. A version keeps which tools, skills, sub-agents and collections the agent used, not their content: they come back as they are today, and the ones deleted or inactive since are left out and named. The history covers what the draft covers, so not memory or the rest of **Settings**. An agent that existed before this feature starts its history with its next change, which keeps the version it replaces too.
+
+**Try a run with the draft.** On a run whose transcript is still stored, of an active agent with a saved draft, **Try with draft** repeats its last message with the saved draft and compares the two answers:
+
+- The draft gets the same conversation and the memory the agent read then. It saves nothing to memory.
+- A call to an HTTP tool, an MCP tool or a sub-agent that is identical to one the original made returns the recorded result. Before any other, it stops and asks: **Skip it** tells the agent there is no result, **Run it for real** makes the call, with its real effects.
+- Skills, their scripts and knowledge searches run as they are today.
+- If the original has verdicts, the judge scores the new answer with the same criteria.
+- Each try is a run with the source **Draft**, linked to the original, plus one more each time it stops to ask you. It costs what a run costs, plus the judge. With Playground runs not recorded there is no run, so no verdicts, time or tokens either.
+
+One try shows whether a change goes in the right direction, not that it always works: a model can answer the same message differently each time. MCP and scheduled runs recorded before this feature kept no calls, so the draft asks before each one.
 
 A run may take up to 30 minutes in total (`RUN_TIMEOUT_SECONDS`), sub-agent calls included and time spent waiting for an approval excluded; past that it is stopped and recorded as failed.
 
@@ -99,7 +124,7 @@ curl -X POST http://localhost:3000/api/tools \
   }'
 ```
 
-MCP tools can also require approval — per agent, toggled on each selected tool in the agent form (the shield on the selected-tool badge). A skill's script can too (see [Scripts](#scripts)). Sub-agent calls never gate.
+MCP tools can also require approval — per agent, toggled on each selected tool in the agent's **Build** tab (the shield on the selected-tool badge). A skill's script can too (see [Scripts](#scripts)). Sub-agent calls never gate.
 
 ## MCP servers
 
@@ -279,7 +304,7 @@ curl -X POST http://localhost:3000/api/agents \
 
 `type` is `none`, `agent`, `agent_subject` or `custom`; `custom` also takes `memoryKey`. Over the API every `settings` field is required, and `charLimit` runs from 1,000 to 20,000. Switching type keeps the old memory's entries, off, until you switch back. Changing a custom key starts an empty memory for the new key; the old key's entries stay on the memory's page, and come back if you set the old key again. The other `/api/memory-stores` routes are the dashboard's own and may change between versions.
 
-**Forgetting a subject.** Admins only. **Forget subject**, on a per-subject memory or on **Runs** filtered by a subject, deletes that subject's memory in every agent, with its history; the transcripts and fix drafts of its runs; and the schedules that act for it; for a person's id, also their chats, folders and ratings, and their id and API keys on the runs they started or reviewed. The runs stay, without the subject, so metrics do not change. What its runs wrote into an agent memory or a custom-key one stays there: delete it by hand. A run for that subject still in progress when you forget it can save to its memory when it ends, and is recorded with the subject: forget again once its traffic has stopped.
+**Forgetting a subject.** Admins only. **Forget subject**, on a per-subject memory or on **Runs** filtered by a subject, deletes that subject's memory in every agent, with its history; the transcripts and fix notes of its runs; and the schedules that act for it; for a person's id, also their chats, folders and ratings, and their id and API keys on the runs they started or reviewed. The runs stay, without the subject, so metrics do not change. What its runs wrote into an agent memory or a custom-key one stays there: delete it by hand. A run for that subject still in progress when you forget it can save to its memory when it ends, and is recorded with the subject: forget again once its traffic has stopped.
 
 ```bash
 curl -X POST http://localhost:3000/api/subjects/forget \
@@ -299,7 +324,7 @@ Documents can be **PDF** (with a text layer), **Markdown** (`.md`, `.markdown`) 
 
 Processing runs in every app process, two documents at a time. A document left in processing by a process that stopped is taken over after 10 minutes; a process that stops gracefully with its scheduler on gives its documents back without spending an attempt. Retries, interrupted documents and the re-embedding after a model change are picked up by the [scheduler](#schedules), every 30 seconds, and by the next upload or retry: with `SCHEDULER_ENABLED=false` on every process, documents are processed only right after an upload or a retry, and the collection's page warns about it.
 
-**Attaching to an agent.** The agent form has a **Knowledge** card: pick collections from **Add a collection**, which searches them by name, and remove one with its ×. Each attached collection is used in one of two modes:
+**Attaching to an agent.** The agent's **Build** tab has a **Knowledge** section, and the New agent form a card: pick collections from **Add a collection**, which searches them by name, and remove one with its ×. Each attached collection is used in one of two modes:
 
 | Mode | What the agent gets |
 |---|---|
@@ -346,7 +371,7 @@ Search is the same with or without the Postgres [pgvector](https://github.com/pg
 
 Three tables, deliberately separated:
 
-- **`agent_runs`** — one row per call: agent, source (`dashboard` / `v1` / `mcp` / `schedule` / `chat`), status, `thread_id`, `subject_id`, model, duration, steps, tool calls, in/out tokens, approvals requested and granted, error. **No message content.**
+- **`agent_runs`** — one row per call: agent, source (`dashboard` / `v1` / `mcp` / `schedule` / `chat` / `draft`), status, `thread_id`, `subject_id`, model, duration, steps, tool calls, in/out tokens, approvals requested and granted, error. **No message content.**
 - **`agent_run_calls`** — one row per invocation inside a run: `kind` (`tool`, `mcp`, `sub_agent`, `skill`, `memory`, `knowledge`), name, duration, status (`ok` / `error` / `denied`). This is what makes "which tool is slow, which one keeps getting denied" answerable. A skill's script is a `skill` call under its tool name (`skill_…`); loading the skill's text is a `skill` call under the skill's name.
 - **`run_transcripts`** — the actual input and output messages, keyed 1:1 on the run.
 
@@ -368,9 +393,9 @@ Retention is TTL-based and swept lazily, when a page that shows runs loads and a
 - **Pass rate over time** — the daily pass rate of each criterion, on days that have judged verdicts. Dashed vertical lines mark the day a new agent version first ran.
 - **Judge vs human** — among verdicts you reviewed that the judge had called pass or fail, the share where you kept its verdict (it needs at least 5 reviews to show a percentage), and how you resolved the ones the judge left as needs review.
 
-## Fix drafts
+## Fix notes
 
-A fix draft is a structured note anchored to a specific point in a run — either a whole **turn** (`{"type":"turn"}`) or one **tool call** (`{"type":"tool_call","toolCallId":"..."}`). Each carries a category naming which lever of the agent the problem points at: `prompt`, `tool_definition`, `tool_policy`, `missing_tool`, `model`, or `other`, plus a rationale and an optional proposed value. Status moves `open` → `applied` or `dismissed`.
+A fix note is a structured note anchored to a specific point in a run — either a whole **turn** (`{"type":"turn"}`) or one **tool call** (`{"type":"tool_call","toolCallId":"..."}`). Each carries a category naming which lever of the agent the problem points at: `prompt`, `tool_definition`, `tool_policy`, `missing_tool`, `model`, or `other`, plus a rationale and an optional proposed value. Status moves `open` → `applied` or `dismissed`.
 
 You write them from the **"Note a fix"** button on any turn in the Playground, or from the run detail page at `/runs/[id]`:
 
@@ -417,20 +442,20 @@ curl -X POST http://localhost:3000/api/runs/<run-uuid>/evaluate \
 
 Each criterion shows its pass rate over the runs of the last 30 days (pass / (pass + fail), where a human review overrides the judge; verdicts given under an earlier wording of the question do not count, so editing the question starts a fresh rate) and how many verdicts still need review. Deactivating a criterion stops evaluating it and keeps its verdicts; deleting it deletes them too.
 
-**From a fix draft:** on a run page, "Turn into criterion" on a note opens the dialog with the note's rationale as "Fails when". Write the question and the passing side. While you type, the dialog checks the criterion against the run the note came from and tells you whether it fails there as expected; the check never blocks saving.
+**From a fix note:** on a run page, "Turn into criterion" on a note opens the dialog with the note's rationale as "Fails when". Write the question and the passing side. While you type, the dialog checks the criterion against the run the note came from and tells you whether it fails there as expected; the check never blocks saving.
 
 **Copy from agent…** copies selected criteria from another agent. The copies are independent of the originals.
 
-**Evaluation** runs automatically once a run's transcript is stored, unless you switch off "Evaluate new runs automatically" in the agent form, under **Recording and evaluation** next to "Record external traffic" (`autoEvaluate` on the agent API; the Evaluation tab says which way it is set). Only runs with a stored transcript can be judged, so /v1 and MCP runs need the agent's traffic recording on. **Re-evaluate recent runs** judges the agent's latest runs again and reports the totals (a human review is kept unless the criterion's question was edited since). If the judge endpoint does not serve the Decisions API, or the key or judge model is wrong, the tab shows the last evaluation error. The judge model is set under **Settings** ("Judge model", default `typesafe/jev-1.13`, or `judgeModel` in `PATCH /api/settings`), which also shows the host the judge is called on.
+**Evaluation** runs automatically once a run's transcript is stored, unless you switch off "Evaluate new runs automatically" in the agent's **Settings** tab, under **Recording and evaluation** next to "Record external traffic" (`autoEvaluate` on the agent API; the Evaluation tab says which way it is set). Only runs with a stored transcript can be judged, so /v1 and MCP runs need the agent's traffic recording on. **Re-evaluate recent runs** judges the agent's latest runs again and reports the totals (a human review is kept unless the criterion's question was edited since). If the judge endpoint does not serve the Decisions API, or the key or judge model is wrong, the tab shows the last evaluation error. The judge model is set under **Settings** ("Judge model", default `typesafe/jev-1.13`, or `judgeModel` in `PATCH /api/settings`), which also shows the host the judge is called on.
 
 **Another judge endpoint.** By default the judge is OpenRouter's Decisions API, reached with `PROVIDER_API_KEY`. If `PROVIDER_BASE_URL` points somewhere else (OpenAI, Ollama, vLLM), that endpoint does not serve the judge and evaluations fail until you set the two variables below. To call Jev somewhere else, set two env vars: `JUDGE_URL`, the full endpoint, and `JUDGE_API_KEY`, its key. For TypeSafe's own API that is `https://api.typesafe.ai/v1/systemone`, with the judge model set to a TypeSafe id such as `jev-latest`. Any host that speaks the same Decisions / System One API works the same way (AIMLAPI, a LiteLLM proxy). `JUDGE_URL` without `JUDGE_API_KEY` refuses to call: the provider key is never sent to another host. `JUDGE_API_KEY` on its own keeps OpenRouter and only bills judge calls to a different key.
 
 ## Reviewing verdicts
 
-The run page (`/runs/[id]`) puts the run's counts in one line and its review work in two tabs, **Evaluation** and **Fix drafts**, each labelled with what waits in it (verdicts to review, open notes). It opens on Evaluation when a verdict needs review, on Fix drafts when only notes are open, and switches to Fix drafts when you save a note. The Evaluation tab lists one verdict per criterion, worst first: unreviewed fails, then verdicts that need review, then errors and skips, then the ones a human already reviewed, then passes and not-applicable. Each row shows the question as it was judged (with a note when the criterion has been reworded since), the verdict, the judge's probability of a pass, and why a verdict is missing when the judge errored or skipped the run (transcript too long, or the run paused on an approval). **Re-evaluate** judges the run again against the agent's active criteria.
+The run page (`/runs/[id]`) puts the run's counts in one line and its review work in two tabs, **Evaluation** and **Fix notes**, each labelled with what waits in it (verdicts to review, open notes). It opens on Evaluation when a verdict needs review, on Fix notes when only notes are open, and switches to Fix notes when you save a note. The Evaluation tab lists one verdict per criterion, worst first: unreviewed fails, then verdicts that need review, then errors and skips, then the ones a human already reviewed, then passes and not-applicable. Each row shows the question as it was judged (with a note when the criterion has been reworded since), the verdict, the judge's probability of a pass, and why a verdict is missing when the judge errored or skipped the run (transcript too long, or the run paused on an approval). **Re-evaluate** judges the run again against the agent's active criteria.
 
 - **Human review.** On a pass, fail or needs-review verdict, **Pass** / **Fail** records your own call; it overrides the judge in the pass rates, the counts and the runs list: the row's badge shows your verdict and a "Reviewed · judge said ..." line keeps what the judge said when you disagreed. **Undo** removes it. A review belongs to the question it answered: re-evaluating after the question was edited discards it, while re-evaluating under the same wording keeps it.
-- **Note a fix.** On a failed (or still undecided) verdict, **Note a fix** opens the usual fix-draft dialog anchored to the run's last assistant turn, with the rationale prefilled as "Failed criterion: ..." ("Judge unsure on criterion: ..." when the verdict is still undecided). Edit it, pick the lever and save.
+- **Note a fix.** On a failed (or still undecided) verdict, **Note a fix** opens the usual fix-note dialog anchored to the run's last assistant turn, with the rationale prefilled as "Failed criterion: ..." ("Judge unsure on criterion: ..." when the verdict is still undecided). Edit it, pick the lever and save.
 - **No criteria, no transcript.** An agent without active criteria shows a link to the agent page; a run without a stored transcript cannot be evaluated (for /v1 and MCP runs, turn on the agent's external traffic recording).
 
 On the **Runs** page every row summarises its verdicts: a red badge counts failures (a human review counts instead of the judge), an amber one counts verdicts still waiting for review, and a green check ("No failures") means every verdict passed or did not apply and at least one passed (a muted "n/a" when none applied). When nothing needs attention but the judge errored or skipped a run, an "error" or "skipped" badge says so. Only verdicts of active criteria under their current wording are counted. The **Evaluation** filter next to the **Source** buttons narrows the list, and is kept when you change the page or the source:
@@ -443,13 +468,13 @@ Next to them, **Needs attention** keeps the runs that failed, carry an open note
 
 ## The agent builder
 
-The builder is a chat that knows what this instance has and proposes configuration for you to review. It never saves anything: every proposal opens in the form you would have filled in yourself.
+The builder is a chat that knows what this instance has and proposes configuration for you to review. It never saves anything: every proposal opens in a form, or in the agent's draft, for you to review.
 
 **Builder model.** The builder uses a model of its own: set "Builder model" under **Settings** to the ID of a model your provider serves (`builderModel` in `PATCH /api/settings`, `null` to turn it off). Until you do, the builder is off. It writes system prompts, so pick a capable model; its calls are billed by your provider like an agent's.
 
 **A new agent.** On **Agents → New agent**, **Describe it to the builder** opens the chat. Say what the agent is for, who calls it and what it must not do. The builder reads the instance's HTTP tools with their input schemas, skills, MCP servers, knowledge collections and agents, and looks up the tools an MCP server offers and the models of your provider. It answers with a card: the model it picked, what it attaches and why, and what the agent would need that the instance does not have yet. **Load into form** fills the agent form; change what you like and save. A proposal that names something that does not exist, a taken name or a model your provider does not serve is sent back to the builder before you see it. Loading a proposal over a form you already edited asks first.
 
-**An existing agent.** **Improve with builder** on an agent's page opens the edit form with the chat open; the edit form has the same button, **Improve it with the builder**. There the builder also knows that agent's configuration. It reads the latest open [notes](#fix-drafts) on the agent's runs, the [verdicts](#reviewing-verdicts) where a run failed a criterion or the judge was unsure, the latest runs that ended in an error, and any of those runs' transcripts, and proposes the changed configuration. The card says what differs from the saved one, names a model that changes and any MCP tool that loses its approval, and says how many notes the change answers. After you save, it offers to mark those notes applied.
+**An existing agent.** **Improve with builder**, under the prompt in the **Build** tab, opens the chat. There the builder also knows that agent's configuration, its draft when it has one. It reads the latest open [notes](#fix-notes) on the agent's runs, the [verdicts](#reviewing-verdicts) where a run failed a criterion or the judge was unsure, the latest runs that ended in an error, and any of those runs' transcripts, and proposes the changed configuration. The card says what differs from what is in the editor, names a model that changes and any MCP tool that loses its approval, and says how many notes the change answers. **Load into the draft** puts the change in the editor for you to test and publish; a changed name, description or memory goes to **Settings**, to be saved there. After you publish, it offers to mark those notes applied.
 
 **Schedules and criteria.** For an existing agent the builder can also propose a schedule, or criteria, such as one that would catch a problem it just fixed. Each opens in its own form.
 
@@ -467,7 +492,7 @@ Every **active** agent is exposed as a model. Point any OpenAI-compatible client
 
 Every request needs an [API key](#api-keys) in `Authorization: Bearer <key>`; without one, or with a revoked one, the answer is a 401. A key only sees the agents it reaches.
 
-`GET /v1/models` returns each agent's **ID** (a slug you pick in the agent form — lowercase letters, digits, `.`, `_`, `-`) as the model `id`:
+`GET /v1/models` returns each agent's **ID** (a slug you pick when you create it — lowercase letters, digits, `.`, `_`, `-`) as the model `id`:
 
 ```bash
 curl http://localhost:3000/v1/models -H "Authorization: Bearer $AGENTLATHE_API_KEY"

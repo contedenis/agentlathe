@@ -234,7 +234,9 @@ describe("BuilderPanel on an existing agent", () => {
       "agent-1",
     );
 
-    await user.click(screen.getByRole("button", { name: "Load into form" }));
+    await user.click(
+      screen.getByRole("button", { name: "Load into the draft" }),
+    );
 
     expect(onLoadAgent).toHaveBeenCalledWith(
       expect.objectContaining({ toolIds: ["t1"] }),

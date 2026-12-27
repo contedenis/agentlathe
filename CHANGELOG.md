@@ -4,13 +4,31 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+### Added
+
+- **Drafts.** Changes to an agent's prompt, model, max steps, skills, tools, sub-agents and knowledge are now a draft: you talk to it next to the editor while people keep getting the published agent in the chat, `/v1`, MCP and schedules. **Review and publish** shows what changes, removed approvals first, and applies it for everyone. An agent has one draft, shared by its editors. Draft runs have the source **Draft**, use the agent's real tools, save nothing to memory, and stay out of the metrics and automatic evaluation.
+- **History.** **History** in an agent's **Build** tab lists the versions published, the 50 most recent, with who published it, when and what changed. To go back to one, load it into the draft, try it and publish it.
+- **Try a run with the draft.** **Try with draft**, on a run whose agent has one, repeats its last message with the draft and shows both answers side by side, with their calls, time, tokens and verdicts. A tool or sub-agent call identical to one of the original's returns the recorded result; before any other call to a tool or sub-agent, it asks you whether to skip it or run it for real. Each try uses tokens, and the judge's when the original has verdicts.
+
 ### Changed
 
+- Editing an agent's prompt, model, tools or knowledge in the dashboard no longer reaches people until you publish it. `PATCH /api/agents/[id]` still changes the published agent at once.
+- The agent page is now where you edit an agent. **Build** has the editor next to the Playground and **Settings** has its name, ID, memory, chat access and recording, which still apply when you save them. They replace the Playground and Configuration tabs and the edit page, whose links open the agent page.
+- The builder's changes to an existing agent go into its draft.
+- A run's **Fix drafts** tab is now **Fix notes**.
 - Each knowledge search returns the ten closest passages instead of five, so the one with the answer is more likely to be among them. Each search puts about 1,000 more tokens in the model's context.
+- Runs from MCP clients and schedules keep their tool calls in the transcript, not only the final answer, so you can review them and the judge sees them. Their transcripts take more space, and judging them more tokens.
 - The database migrations run from the app's own image, so a deployment no longer builds or stores a second image of about 3 GB for them.
+- `seed:demo` gives Ticket classifier a criterion, a draft and three published versions, and `seed:runs` gives it runs to open with **Try with draft**.
+
+### Fixed
+
+- Changing tabs on an agent's page while it was refreshing, as right after saving, could reload the page and lose the Playground conversation.
+- An agent called over MCP that paused for an approval after calling other tools forgot those calls when it went on.
 
 ### Upgrading
 
+- This version needs a new database: its migrations are merged into one, which stops with an error on a 0.9.0 database and leaves it as it was.
 - The Dockerfile's `migrator` target is gone. If you deploy without the compose file, build only `runner` and apply the migrations with it: `node db/dist/migrate.mjs`. The demo data is loaded the same way, with `node db/dist/seed-demo.mjs`. After upgrading, `docker image prune` frees the space of the old image.
 
 ## [0.9.0] - 2026-12-03
@@ -104,7 +122,7 @@ What changed in each version of agentlathe, written for the people running an in
 
 - The builder sends its model, at the same provider your agents use, the names and descriptions of this instance's active HTTP tools (with their input schemas and whether they need approval), skills, knowledge collections and agents, the names of its MCP servers, and the tools of a server it looks up. When it works on an agent it also sends that agent's configuration, system prompt and memory key included, its schedules and criteria, and the notes, verdicts, run errors and transcripts it reads. Outside those transcripts, which carry whatever the run's tools returned, it never sends an endpoint, a credential, a skill's text or script, or another agent's prompt. Its conversations are not recorded on the server: no run, no transcript, no cost on the metrics page. The browser tab keeps them until it is closed.
 - What the builder reads can carry text written to steer it. It cannot save anything, and the card of a proposal names what it changes, so read it before saving. See [SECURITY.md](SECURITY.md#the-builder-sends-your-catalog-to-its-model).
-- A skill's script runs in a sandbox inside the app process: no network, no files, no environment variables and no packages, two seconds and 64 MB at most, and a result cut at the same limit as a tool's. Four run at a time per process; sixteen more wait their turn and any beyond that fail at once. Anyone who reaches the dashboard can write and run a script in that sandbox, and a script is stored in the agent's versions like the skill's text. See [SECURITY.md](SECURITY.md#skill-scripts-run-in-a-sandbox-and-anyone-at-the-dashboard-can-write-one).
+- A skill's script runs in a sandbox inside the app process: no network, no files, no environment variables and no packages, two seconds and 64 MB at most, and a result cut at the same limit as a tool's. Four run at a time per process; sixteen more wait their turn and any beyond that fail at once. Anyone who reaches the dashboard can write and run a script in that sandbox, and a script is stored in the agent's versions like the skill's text. See [SECURITY.md](SECURITY.md#skill-scripts-run-in-a-sandbox-and-only-admins-can-write-one).
 
 ### Upgrading
 

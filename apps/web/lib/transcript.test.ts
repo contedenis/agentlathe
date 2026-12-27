@@ -23,6 +23,28 @@ describe("toTranscriptMessages — one review shape for three transports", () =>
     });
   });
 
+  it("reads a call that was refused but never settled as denied", () => {
+    const part = (approved: boolean) => ({
+      type: "tool-close",
+      toolCallId: "c1",
+      state: "approval-responded",
+      input: {},
+      approval: { id: "p1", approved },
+    });
+    const states = [false, true].map((approved) => {
+      const [message] = toTranscriptMessages(
+        [{ role: "assistant", parts: [part(approved)] }],
+        "out",
+      );
+      return message.parts[0];
+    });
+
+    expect(states).toMatchObject([
+      { state: "output-denied" },
+      { state: "approval-responded" },
+    ]);
+  });
+
   it("keeps a model message's reasoning as a reasoning part", () => {
     const [message] = toTranscriptMessages(
       [

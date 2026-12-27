@@ -25,7 +25,7 @@ export const SOURCES = [
   {
     key: "trackDashboardRuns",
     label: "Playground",
-    hint: "Tries from an agent's Playground.",
+    hint: "Tries from an agent's Playground, drafts included.",
   },
   {
     key: "trackChatRuns",

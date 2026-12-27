@@ -620,6 +620,7 @@ describe("buildAgentRuntime — recursion guard is seeded internally", () => {
       },
       expect.any(Function),
       expect.any(Function),
+      undefined,
     );
   });
 

@@ -30,7 +30,10 @@ export function useTokenCount(text: string, model: string) {
   );
   const [loading, setLoading] = useState(false);
 
+  const hasText = text !== "";
+
   useEffect(() => {
+    if (!hasText) return;
     const cached = cache.get(encoding);
     if (cached) {
       setTokenizer(cached);
@@ -50,7 +53,7 @@ export function useTokenCount(text: string, model: string) {
     return () => {
       active = false;
     };
-  }, [encoding]);
+  }, [encoding, hasText]);
 
   const tokens = useMemo(
     () => (tokenizer && text ? tokenizer.count(text) : 0),

@@ -149,7 +149,7 @@ function streamAgentCall(
       });
       let stats: AgentRunStats | undefined;
       try {
-        const { text } = await generateWithApprovals(agent, message, {
+        const { text, output } = await generateWithApprovals(agent, message, {
           askApproval: canElicit ? askApproval : undefined,
           onProgress,
           abortSignal: abort.signal,
@@ -161,7 +161,7 @@ function streamAgentCall(
         await recorder.record({ stats });
         await recorder.attachTranscript(
           [{ role: "user", content: message }],
-          [{ role: "assistant", content: text }],
+          output,
         );
         send(rpcResult(clientRequestId, toolResult(text)));
       } catch (err) {

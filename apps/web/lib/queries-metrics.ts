@@ -20,7 +20,7 @@ import {
   subAgentToolName,
   tools,
 } from "@agentlathe/db";
-import { and, asc, desc, eq, gte, lte, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte, ne, type SQL, sql } from "drizzle-orm";
 import {
   assembleAgentEvaluation,
   assembleAgentUsage,
@@ -35,6 +35,8 @@ import {
 import { type MetricsRange, previousRangeStart } from "./metrics-range";
 
 export const runDay = sql<string>`to_char(${agentRuns.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+
+export const notDraftRun = ne(agentRuns.source, "draft");
 
 const runAggregates = {
   runs: sql<number>`count(*)::int`,
@@ -250,8 +252,9 @@ const awaitingReviewRunsSelect = () =>
       runs: sql<number>`count(distinct ${runEvaluations.runId})::int`,
     })
     .from(runEvaluations)
+    .innerJoin(agentRuns, eq(runEvaluations.runId, agentRuns.id))
     .innerJoin(agentCriteria, eq(runEvaluations.criterionId, agentCriteria.id))
-    .where(currentVerdicts(unreviewed));
+    .where(currentVerdicts(and(unreviewed, notDraftRun)));
 
 const agentVersionSpansSelect = (runWhere: SQL | undefined) =>
   db
@@ -272,6 +275,7 @@ export async function getMetricsData(range: MetricsRange) {
   const appSettings = await getSettings();
   const previousSince = previousRangeStart(range);
   const inWindow = and(
+    notDraftRun,
     gte(agentRuns.createdAt, range.since),
     lte(agentRuns.createdAt, range.until),
   );
@@ -324,6 +328,7 @@ export async function getMetricsData(range: MetricsRange) {
       .from(agentRuns)
       .where(
         and(
+          notDraftRun,
           gte(agentRuns.createdAt, previousSince),
           lte(agentRuns.createdAt, range.until),
         ),
@@ -347,7 +352,7 @@ export async function getMetricsData(range: MetricsRange) {
       .innerJoin(agentRuns, eq(agentRunCalls.runId, agentRuns.id))
       .where(inWindow),
 
-    runSpanSelect(undefined),
+    runSpanSelect(notDraftRun),
 
     evaluationByAgentSelect(inWindow),
 
@@ -403,7 +408,7 @@ export async function getAgentMetricsData(
   if (!agent) return null;
 
   const previousSince = previousRangeStart(range);
-  const ofAgent = eq(agentRuns.agentId, agentId);
+  const ofAgent = and(eq(agentRuns.agentId, agentId), notDraftRun);
   const inWindow = and(
     ofAgent,
     gte(agentRuns.createdAt, range.since),
@@ -468,6 +473,7 @@ export async function getAgentMetricsData(
       .innerJoin(agents, eq(agentRuns.agentId, agents.id))
       .where(
         and(
+          notDraftRun,
           gte(agentRuns.createdAt, range.since),
           lte(agentRuns.createdAt, range.until),
           eq(agentRunCalls.kind, "sub_agent"),

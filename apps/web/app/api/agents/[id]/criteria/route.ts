@@ -73,7 +73,7 @@ export async function POST(
       return Response.json({ error: "Agent not found." }, { status: 404 });
     if (sourceFixDraftId && !sourceDraft)
       return Response.json(
-        { error: "The source fix draft does not belong to this agent." },
+        { error: "The source fix note does not belong to this agent." },
         { status: 400 },
       );
 

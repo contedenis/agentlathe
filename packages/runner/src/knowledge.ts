@@ -1,4 +1,5 @@
 import {
+  type AgentLinks,
   ALWAYS_CONTEXT_SHARE,
   CHARS_PER_TOKEN,
   db,
@@ -58,8 +59,9 @@ export type KnowledgePassage = {
 export async function loadKnowledge(
   agentId: string,
   contextLimit: number,
+  links?: AgentLinks,
 ): Promise<KnowledgeView> {
-  const collections = await loadKnowledgeCollections(agentId);
+  const collections = await loadKnowledgeCollections(agentId, links);
   const always = collections.filter((c) => c.mode === "always");
   if (always.length === 0)
     return { search: collections, always: [], warnings: [] };

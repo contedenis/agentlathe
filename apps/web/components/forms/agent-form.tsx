@@ -54,7 +54,7 @@ import { apiRequest } from "@/lib/mutate";
 import type { ModelOption } from "@/lib/openrouter-models";
 import { useTokenCount } from "@/lib/use-token-count";
 
-const SystemPromptCanvas = dynamic(
+export const SystemPromptCanvas = dynamic(
   () =>
     import("@/components/forms/system-prompt-canvas").then(
       (mod) => mod.SystemPromptCanvas,
@@ -171,7 +171,7 @@ export function AgentForm({
   const [error, setError] = useState<string | null>(null);
 
   const { tokens: promptTokens, loading: tokensLoading } = useTokenCount(
-    systemPrompt,
+    mode === "create" ? systemPrompt : "",
     model,
   );
 
@@ -205,21 +205,13 @@ export function AgentForm({
     }
 
     setPending(true);
-    const body = {
+    const settings = {
       name,
       slug: finalSlug,
       description: description || null,
-      model,
-      systemPrompt: systemPrompt || null,
-      maxSteps: parsedMaxSteps,
       recordTraffic,
       autoEvaluate,
-      skillIds,
-      toolIds,
-      subAgentIds,
-      mcpTools,
       memory: memoryConfigBody(memory),
-      knowledge,
       chat,
       showReasoning,
     };
@@ -227,18 +219,28 @@ export function AgentForm({
       if (mode === "create") {
         const created = await apiRequest<{ id: string }>("/api/agents", {
           method: "POST",
-          body: JSON.stringify(body),
+          body: JSON.stringify({
+            ...settings,
+            model,
+            systemPrompt: systemPrompt || null,
+            maxSteps: parsedMaxSteps,
+            skillIds,
+            toolIds,
+            subAgentIds,
+            mcpTools,
+            knowledge,
+          }),
         });
         toast.success("Agent created.");
         router.push(`/agents/${created.id}`);
       } else {
         await apiRequest(`/api/agents/${initial?.id}`, {
           method: "PATCH",
-          body: JSON.stringify(body),
+          body: JSON.stringify(settings),
         });
-        toast.success("Agent updated.");
+        toast.success("Settings saved. They apply now.");
         onSaved?.();
-        router.push(`/agents/${initial?.id}`);
+        router.refresh();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error.");
@@ -249,6 +251,11 @@ export function AgentForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+      {mode === "edit" && (
+        <p className="text-sm text-muted-foreground">
+          These are not part of the draft: saving them takes effect at once.
+        </p>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Details</CardTitle>
@@ -289,22 +296,24 @@ export function AgentForm({
               />
             </div>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <Label htmlFor="model">Model (provider slug)</Label>
-              <FieldHint label="Model">
-                The model that answers, from your provider&apos;s catalog. Its
-                context size sets how much memory and knowledge fit in a run,
-                and its price is what each run costs.
-              </FieldHint>
+          {mode === "create" && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor="model">Model (provider slug)</Label>
+                <FieldHint label="Model">
+                  The model that answers, from your provider&apos;s catalog. Its
+                  context size sets how much memory and knowledge fit in a run,
+                  and its price is what each run costs.
+                </FieldHint>
+              </div>
+              <ModelCombobox
+                id="model"
+                value={model}
+                onChange={setModel}
+                models={models}
+              />
             </div>
-            <ModelCombobox
-              id="model"
-              value={model}
-              onChange={setModel}
-              models={models}
-            />
-          </div>
+          )}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5">
               <Label htmlFor="description">Description</Label>
@@ -320,93 +329,99 @@ export function AgentForm({
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label>
-              System prompt
-              <span className="ml-1.5 font-normal text-muted-foreground">
-                — defines how the agent behaves
-              </span>
-            </Label>
-            <div className="relative overflow-hidden rounded-lg border bg-gradient-to-b from-card to-muted/30 p-3.5">
-              <span className="absolute inset-y-0 left-0 w-0.5 bg-primary/30" />
-              <div className="flex items-center justify-between gap-3">
-                <p
-                  className={`font-mono text-[11px] text-muted-foreground${tokensLoading ? " opacity-50" : ""}`}
-                >
-                  <span className="text-primary">~{fmt(promptTokens)}</span>{" "}
-                  tokens · {fmt(systemPrompt.length)} chars
-                </p>
-                <Button type="button" size="sm" onClick={openCanvas}>
-                  <ExternalLinkIcon />
-                  Edit in canvas
-                </Button>
+          {mode === "create" && (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <Label>
+                  System prompt
+                  <span className="ml-1.5 font-normal text-muted-foreground">
+                    — defines how the agent behaves
+                  </span>
+                </Label>
+                <div className="relative overflow-hidden rounded-lg border bg-gradient-to-b from-card to-muted/30 p-3.5">
+                  <span className="absolute inset-y-0 left-0 w-0.5 bg-primary/30" />
+                  <div className="flex items-center justify-between gap-3">
+                    <p
+                      className={`font-mono text-[11px] text-muted-foreground${tokensLoading ? " opacity-50" : ""}`}
+                    >
+                      <span className="text-primary">~{fmt(promptTokens)}</span>{" "}
+                      tokens · {fmt(systemPrompt.length)} chars
+                    </p>
+                    <Button type="button" size="sm" onClick={openCanvas}>
+                      <ExternalLinkIcon />
+                      Edit in canvas
+                    </Button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openCanvas}
+                    className="mt-3 block w-full cursor-pointer text-left"
+                  >
+                    {systemPrompt ? (
+                      <div className="relative max-h-28 overflow-hidden rounded-md border bg-background/60 p-3">
+                        <div className="whitespace-pre-wrap font-mono text-[12px] leading-relaxed text-muted-foreground">
+                          {systemPrompt}
+                        </div>
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-11 bg-gradient-to-t from-background/90 to-transparent" />
+                      </div>
+                    ) : (
+                      <div className="rounded-md border border-dashed bg-background/40 p-4 text-center text-[12px] text-muted-foreground">
+                        No system prompt yet — click to write one.
+                      </div>
+                    )}
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={openCanvas}
-                className="mt-3 block w-full cursor-pointer text-left"
-              >
-                {systemPrompt ? (
-                  <div className="relative max-h-28 overflow-hidden rounded-md border bg-background/60 p-3">
-                    <div className="whitespace-pre-wrap font-mono text-[12px] leading-relaxed text-muted-foreground">
-                      {systemPrompt}
-                    </div>
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-11 bg-gradient-to-t from-background/90 to-transparent" />
-                  </div>
-                ) : (
-                  <div className="rounded-md border border-dashed bg-background/40 p-4 text-center text-[12px] text-muted-foreground">
-                    No system prompt yet — click to write one.
-                  </div>
-                )}
-              </button>
-            </div>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <Label htmlFor="maxSteps">Max steps</Label>
-              <FieldHint label="Max steps">
-                A step is one call to the model, and each round of tool calls
-                takes one. The run ends when it reaches this number, finished or
-                not. Raise it for agents that chain many tools.
-              </FieldHint>
-            </div>
-            <Input
-              id="maxSteps"
-              type="number"
-              min={1}
-              max={200}
-              value={maxSteps}
-              onChange={(e) => setMaxSteps(e.target.value)}
-              required
-              className="max-w-[120px]"
-            />
-          </div>
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <Label htmlFor="maxSteps">Max steps</Label>
+                  <FieldHint label="Max steps">
+                    A step is one call to the model, and each round of tool
+                    calls takes one. The run ends when it reaches this number,
+                    finished or not. Raise it for agents that chain many tools.
+                  </FieldHint>
+                </div>
+                <Input
+                  id="maxSteps"
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={maxSteps}
+                  onChange={(e) => setMaxSteps(e.target.value)}
+                  required
+                  className="max-w-[120px]"
+                />
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Tools</CardTitle>
-          <CardDescription>
-            What the agent can do besides answering: call your APIs, use MCP
-            tools, follow skills, or hand a task to another agent.
-          </CardDescription>
-          <GuideLink section="tools" topic="tools" />
-        </CardHeader>
-        <CardContent>
-          <ToolPicker
-            catalogs={catalogs}
-            skillIds={skillIds}
-            onSkillIdsChange={setSkillIds}
-            toolIds={toolIds}
-            onToolIdsChange={setToolIds}
-            subAgentIds={subAgentIds}
-            onSubAgentIdsChange={setSubAgentIds}
-            mcpTools={mcpTools}
-            onMcpToolsChange={setMcpTools}
-          />
-        </CardContent>
-      </Card>
+      {mode === "create" && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Tools</CardTitle>
+            <CardDescription>
+              What the agent can do besides answering: call your APIs, use MCP
+              tools, follow skills, or hand a task to another agent.
+            </CardDescription>
+            <GuideLink section="tools" topic="tools" />
+          </CardHeader>
+          <CardContent>
+            <ToolPicker
+              catalogs={catalogs}
+              skillIds={skillIds}
+              onSkillIdsChange={setSkillIds}
+              toolIds={toolIds}
+              onToolIdsChange={setToolIds}
+              subAgentIds={subAgentIds}
+              onSubAgentIdsChange={setSubAgentIds}
+              mcpTools={mcpTools}
+              onMcpToolsChange={setMcpTools}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -422,24 +437,26 @@ export function AgentForm({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Knowledge</CardTitle>
-          <CardDescription>
-            Documents you upload for the agent to consult. It never changes
-            them; for what it learns on its own, use Memory.
-          </CardDescription>
-          <GuideLink section="knowledge" topic="knowledge" />
-        </CardHeader>
-        <CardContent>
-          <KnowledgePicker
-            collections={collections}
-            value={knowledge}
-            onChange={setKnowledge}
-            contextLength={contextLength}
-          />
-        </CardContent>
-      </Card>
+      {mode === "create" && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Knowledge</CardTitle>
+            <CardDescription>
+              Documents you upload for the agent to consult. It never changes
+              them; for what it learns on its own, use Memory.
+            </CardDescription>
+            <GuideLink section="knowledge" topic="knowledge" />
+          </CardHeader>
+          <CardContent>
+            <KnowledgePicker
+              collections={collections}
+              value={knowledge}
+              onChange={setKnowledge}
+              contextLength={contextLength}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -526,16 +543,22 @@ export function AgentForm({
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={pending}>
-          {pending ? "Saving..." : mode === "create" ? "Create" : "Save"}
+          {pending
+            ? "Saving..."
+            : mode === "create"
+              ? "Create"
+              : "Save settings"}
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={pending}
-          onClick={() => router.back()}
-        >
-          Cancel
-        </Button>
+        {mode === "create" && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={() => router.back()}
+          >
+            Cancel
+          </Button>
+        )}
       </div>
 
       {canvasMounted && (

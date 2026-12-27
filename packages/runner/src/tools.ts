@@ -1,4 +1,5 @@
 import {
+  type AgentLinks,
   agentTools,
   db,
   httpToolName,
@@ -12,7 +13,7 @@ import {
   type MCPClient,
 } from "@ai-sdk/mcp";
 import { type JSONSchema7, jsonSchema, type ToolSet, tool } from "ai";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { type ApprovalStrategy, buildHeadlessToolApproval } from "./approval";
 import { MAX_DEPTH, type RuntimeCtx } from "./context";
@@ -78,8 +79,9 @@ export type HttpToolRow = {
 
 export async function loadHttpToolRows(
   agentId: string,
+  links?: AgentLinks,
 ): Promise<HttpToolRow[]> {
-  return db
+  const query = db
     .select({
       name: tools.name,
       description: tools.description,
@@ -87,17 +89,23 @@ export async function loadHttpToolRows(
       inputSchema: tools.inputSchema,
       needsApproval: tools.needsApproval,
     })
-    .from(agentTools)
-    .innerJoin(tools, eq(agentTools.toolId, tools.id))
-    .where(and(eq(agentTools.agentId, agentId), eq(tools.isActive, true)));
+    .from(tools);
+  return links
+    ? query.where(
+        and(inArray(tools.id, links.toolIds), eq(tools.isActive, true)),
+      )
+    : query
+        .innerJoin(agentTools, eq(agentTools.toolId, tools.id))
+        .where(and(eq(agentTools.agentId, agentId), eq(tools.isActive, true)));
 }
 
 export async function loadHttpTools(
   agentId: string,
   contextLimit: number,
+  links?: AgentLinks,
 ): Promise<{ tools: ToolSet; approvalToolNames: Set<string> }> {
   const resultLimit = toolResultLimit(contextLimit);
-  const rows = await loadHttpToolRows(agentId);
+  const rows = await loadHttpToolRows(agentId, links);
   const result: ToolSet = {};
   const approvalToolNames = new Set<string>();
   for (const row of rows) {
@@ -373,13 +381,14 @@ export async function discoverMcpTools(server: {
 export async function loadMcpTools(
   agentId: string,
   contextLimit: number,
+  links?: AgentLinks,
 ): Promise<{
   tools: ToolSet;
   approvalToolNames: Set<string>;
   failed: string[];
   clients: MCPClient[];
 }> {
-  const servers = await loadMcpServers(agentId);
+  const servers = await loadMcpServers(agentId, links);
   const resultLimit = toolResultLimit(contextLimit);
   const settled = await Promise.allSettled(
     servers.map((conn) => connectMcp(conn, resultLimit)),
@@ -443,8 +452,9 @@ export async function buildSubAgentTools(
   ctx: RuntimeCtx,
   buildSubAgentRuntime: BuildSubAgentRuntime,
   onChildStats?: (stats: AgentRunStats) => void,
+  links?: AgentLinks,
 ): Promise<ToolSet> {
-  const children = await loadSubAgents(parentId);
+  const children = await loadSubAgents(parentId, links);
   const result: ToolSet = {};
   for (const child of children) {
     const childId = child.id;
@@ -498,6 +508,7 @@ export async function buildTools(
   ctx: RuntimeCtx,
   buildSubAgentRuntime: BuildSubAgentRuntime,
   onChildStats?: (stats: AgentRunStats) => void,
+  links?: AgentLinks,
 ): Promise<{
   tools: ToolSet;
   approvalToolNames: Set<string>;
@@ -506,9 +517,9 @@ export async function buildTools(
   cleanup: () => Promise<void>;
 }> {
   const [httpOutcome, mcpOutcome, subAgentOutcome] = await Promise.allSettled([
-    loadHttpTools(agentId, contextLimit),
-    loadMcpTools(agentId, contextLimit),
-    buildSubAgentTools(agentId, ctx, buildSubAgentRuntime, onChildStats),
+    loadHttpTools(agentId, contextLimit, links),
+    loadMcpTools(agentId, contextLimit, links),
+    buildSubAgentTools(agentId, ctx, buildSubAgentRuntime, onChildStats, links),
   ]);
   // A sibling failure must not leak the MCP clients that already connected.
   if (

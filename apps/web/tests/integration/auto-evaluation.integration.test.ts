@@ -63,6 +63,9 @@ let chatRoute: typeof import("../../app/api/agents/[id]/chat/route");
 let v1Route: typeof import("../../app/v1/chat/completions/route");
 let mcpRoute: typeof import("../../app/mcp/agents/[id]/route");
 let recentRoute: typeof import("../../app/api/agents/[id]/criteria/evaluate-recent/route");
+let tryRoute: typeof import("../../app/api/runs/[id]/try/route");
+let runTries: typeof import("../../lib/run-tries");
+let prompts: string[] = [];
 let decisionsRequests: DecisionsRequest[] = [];
 let handleDecisions: DecisionsHandler;
 
@@ -142,6 +145,7 @@ function route(req: IncomingMessage, res: ServerResponse) {
       handleDecisions(body, res);
       return;
     }
+    prompts.push(JSON.stringify(body.messages));
     answerCompletion(body, res);
   });
 }
@@ -223,12 +227,16 @@ async function expectEvaluated(agentId: string) {
   );
 }
 
-function callChat(agentId: string) {
+function callChat(
+  agentId: string,
+  body: { draftRevision?: number | null } = {},
+) {
   return chatRoute.POST(
     postJson(`http://localhost/api/agents/${agentId}/chat`, {
       messages: [
         { id: "m1", role: "user", parts: [{ type: "text", text: "hi" }] },
       ],
+      ...body,
     }),
     withId(agentId),
   );
@@ -311,6 +319,8 @@ describe("automatic evaluation of recorded runs (requires Docker)", () => {
     chatRoute = await import("../../app/api/agents/[id]/chat/route");
     v1Route = await import("../../app/v1/chat/completions/route");
     mcpRoute = await import("../../app/mcp/agents/[id]/route");
+    tryRoute = await import("../../app/api/runs/[id]/try/route");
+    runTries = await import("../../lib/run-tries");
     recentRoute = await import(
       "../../app/api/agents/[id]/criteria/evaluate-recent/route"
     );
@@ -334,6 +344,7 @@ describe("automatic evaluation of recorded runs (requires Docker)", () => {
   beforeEach(async () => {
     await dbModule.db.delete(dbModule.agents);
     decisionsRequests = [];
+    prompts = [];
     evaluationsSpy.evaluateRun.mockClear();
     evaluationsSpy.hasActiveCriteria.mockClear();
     handleDecisions = (request, res) => answering(res, request);
@@ -381,6 +392,178 @@ describe("automatic evaluation of recorded runs (requires Docker)", () => {
       expect(await res.text()).toContain("resolved");
 
       await expectEvaluated(agent.id);
+    });
+  });
+
+  describe("draft runs", () => {
+    const base = {
+      model: "test/model",
+      systemPrompt: null,
+      maxSteps: 20,
+      skillIds: [],
+      toolIds: [],
+      subAgentIds: [],
+      mcpTools: [],
+      knowledge: [],
+    };
+
+    it("run with the draft's configuration, are recorded as draft and never judged", async () => {
+      const agent = await seedAgent("drafted");
+      const [skill] = await dbModule.db
+        .insert(dbModule.skills)
+        .values({ name: "drafted", description: "Try it.", content: "Hi." })
+        .returning();
+      await seedCriteria(agent.id);
+      await dbModule.db.insert(dbModule.agentDrafts).values({
+        agentId: agent.id,
+        base,
+        config: {
+          ...base,
+          model: "test/draft-model",
+          systemPrompt: "Draft prompt.",
+          maxSteps: 3,
+          skillIds: [skill.id],
+        },
+      });
+
+      const res = await callChat(agent.id, { draftRevision: 1 });
+      expect(res.status).toBe(200);
+      await res.text();
+
+      await vi.waitFor(async () =>
+        expect(await transcriptsOf(agent.id)).toHaveLength(1),
+      );
+      const [run] = await runsOf(agent.id);
+      expect(run).toMatchObject({ source: "draft", model: "test/draft-model" });
+      const [version] = await dbModule.db
+        .select()
+        .from(dbModule.agentVersions)
+        .where(eq(dbModule.agentVersions.agentId, agent.id));
+      expect(version.id).toBe(run.agentVersionId);
+      expect(version.snapshot).toMatchObject({
+        model: "test/draft-model",
+        systemPrompt: "Draft prompt.",
+        maxSteps: 3,
+        skills: [{ name: "drafted" }],
+      });
+      expect(evaluationsSpy.hasActiveCriteria).not.toHaveBeenCalled();
+      expect(evaluationsSpy.evaluateRun).not.toHaveBeenCalled();
+    });
+
+    it("leave the other transports on the published configuration", async () => {
+      const agent = await seedAgent("published stays");
+      await dbModule.db.insert(dbModule.agentDrafts).values({
+        agentId: agent.id,
+        base,
+        config: { ...base, model: "test/draft-model" },
+      });
+
+      await (await callChat(agent.id)).text();
+      expect((await callV1(agent.slug)).status).toBe(200);
+
+      await vi.waitFor(async () => {
+        const runs = await runsOf(agent.id);
+        expect(runs.map((run) => run.model)).toEqual([
+          "test/model",
+          "test/model",
+        ]);
+      });
+    });
+
+    it("repeat a run's last turn with the memory it saw, linked to it and never judged by themselves", async () => {
+      const agent = await seedAgent("repeated");
+      await seedCriteria(agent.id);
+      const [store] = await dbModule.db
+        .insert(dbModule.memoryStores)
+        .values({
+          ownerAgentId: agent.id,
+          name: "repeated memory",
+          scope: "agent",
+          purpose: "Lessons.",
+        })
+        .returning();
+      const remember = (content: string) =>
+        dbModule.applyMemoryOps(store.id, agent.id, [{ op: "add", content }], {
+          author: "human",
+        });
+      const { revision } = await remember("Known then.");
+      await remember("Learned later.");
+      const [run] = await dbModule.db
+        .insert(dbModule.agentRuns)
+        .values({
+          agentId: agent.id,
+          source: "v1",
+          subjectId: "customer-1",
+          durationMs: 1,
+          memorySeen: [{ storeId: store.id, partitionKey: agent.id, revision }],
+        })
+        .returning();
+      await dbModule.db.insert(dbModule.runTranscripts).values({
+        runId: run.id,
+        input: [
+          { role: "user", content: "earlier question" },
+          { role: "assistant", content: "earlier answer" },
+          { role: "user", content: "last question" },
+        ],
+        output: [{ role: "assistant", content: "original answer" }],
+      });
+      const tryRun = () =>
+        tryRoute.POST(
+          postJson(`http://localhost/api/runs/${run.id}/try`, {}),
+          withId(run.id),
+        );
+      expect((await tryRun()).status).toBe(409);
+      expect(await runTries.getLatestTry(run.id)).toBeNull();
+      await dbModule.db.insert(dbModule.agentDrafts).values({
+        agentId: agent.id,
+        base,
+        config: { ...base, systemPrompt: "Draft prompt." },
+      });
+
+      const res = await tryRun();
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("resolved");
+
+      const latest = await vi.waitFor(async () => {
+        const found = await runTries.getLatestTry(run.id);
+        expect(found?.hasTranscript).toBe(true);
+        return found;
+      });
+      expect(latest).toMatchObject({
+        source: "draft",
+        replayOfRunId: run.id,
+        subjectId: "customer-1",
+        threadId: res.headers.get("x-thread-id"),
+        inputTokens: 1,
+        evaluations: [],
+      });
+      expect(prompts).toHaveLength(1);
+      for (const text of [
+        "Draft prompt.",
+        "Known then.",
+        "earlier answer",
+        "last question",
+      ])
+        expect(prompts[0]).toContain(text);
+      for (const text of ["Learned later.", "original answer"])
+        expect(prompts[0]).not.toContain(text);
+      expect(evaluationsSpy.evaluateRun).not.toHaveBeenCalled();
+    });
+
+    it("answer 409 when the draft is missing or is no longer the one on screen", async () => {
+      const agent = await seedAgent("no draft");
+
+      for (const draftRevision of [null, 1])
+        expect((await callChat(agent.id, { draftRevision })).status).toBe(409);
+
+      await dbModule.db.insert(dbModule.agentDrafts).values({
+        agentId: agent.id,
+        base,
+        config: { ...base, model: "test/draft-model" },
+        revision: 2,
+      });
+      expect((await callChat(agent.id, { draftRevision: 1 })).status).toBe(409);
+      expect(await runsOf(agent.id)).toHaveLength(0);
     });
   });
 

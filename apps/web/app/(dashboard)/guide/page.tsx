@@ -170,8 +170,11 @@ export default function GuidePage() {
             fills the form for you to review.
           </li>
           <li>
-            Save and try it in the <B>Playground</B> tab, with the kind of
-            messages it will really get.
+            Save and try it in the chat of its <B>Build</B> tab, with the kind
+            of messages it will really get. What you change there later is a
+            draft: people keep getting the published agent until you choose{" "}
+            <B>Review and publish</B>, and <B>History</B> takes you back to an
+            earlier version.
           </li>
           <li>
             When it needs to act or look something up, attach{" "}
@@ -181,7 +184,7 @@ export default function GuidePage() {
           </li>
           <li>
             To let people use it, put it in the <A href="#chat">chat</A> from
-            its <B>Chat</B> card. The <B>Connect</B> tab shows how to call it
+            its <B>Settings</B> tab. The <B>Connect</B> tab shows how to call it
             from your code (an OpenAI-compatible API) or from an MCP client such
             as an editor, with a key from <A href="/api-keys">API keys</A>.
           </li>
@@ -446,7 +449,7 @@ export default function GuidePage() {
         </P>
         <List>
           <li>
-            <B>Who can chat with an agent</B> is set in its <B>Chat</B> card:{" "}
+            <B>Who can chat with an agent</B> is set in its <B>Settings</B> tab:{" "}
             <B>Not in the chat</B> (the default), <B>Everyone</B>, or{" "}
             <B>Some groups</B>. Admins make groups and give people their role on{" "}
             <A href="/users">Users</A>; a new account waits as pending until
@@ -508,6 +511,11 @@ export default function GuidePage() {
             <B>Note a fix</B> on a turn or a tool call records what went wrong
             and what to change. <B>Improve with builder</B> reads those notes
             and the failed verdicts and proposes a change.
+          </li>
+          <li>
+            <B>Try with draft</B>, on a run whose agent has a draft, repeats its
+            last message with it and shows both answers side by side, before you
+            publish.
           </li>
           <li>
             <A href="/metrics">Metrics</A> compares agent versions, so you can
@@ -576,10 +584,10 @@ export default function GuidePage() {
         </Question>
         <Question question="Someone does not see an agent in the chat.">
           <P>
-            Check the agent&apos;s <B>Chat</B> card, that the agent is active,
-            and, for <B>Some groups</B>, that the person is in one of them on{" "}
-            <A href="/users">Users</A>. An account that is still pending sees
-            nothing.
+            Check <B>Chat</B> in the agent&apos;s <B>Settings</B> tab, that the
+            agent is active, and, for <B>Some groups</B>, that the person is in
+            one of them on <A href="/users">Users</A>. An account that is still
+            pending sees nothing.
           </P>
         </Question>
         <Question question="Can I change an agent's ID?">

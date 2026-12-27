@@ -37,7 +37,10 @@ export function createRecorder(
 ): RunRecorder {
   return createRunRecorder({
     ...options,
-    onTranscriptSaved: (runId) => scheduleRunEvaluation(runId, options.agent),
+    onTranscriptSaved: (runId) => {
+      if (options.source !== "draft")
+        scheduleRunEvaluation(runId, options.agent);
+    },
     onMemoryCommitted: scheduleCompaction,
   });
 }
