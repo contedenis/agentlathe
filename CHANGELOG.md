@@ -7,6 +7,11 @@ What changed in each version of agentlathe, written for the people running an in
 ### Changed
 
 - Each knowledge search returns the ten closest passages instead of five, so the one with the answer is more likely to be among them. Each search puts about 1,000 more tokens in the model's context.
+- The database migrations run from the app's own image, so a deployment no longer builds or stores a second image of about 3 GB for them.
+
+### Upgrading
+
+- The Dockerfile's `migrator` target is gone. If you deploy without the compose file, build only `runner` and apply the migrations with it: `node db/dist/migrate.mjs`. The demo data is loaded the same way, with `node db/dist/seed-demo.mjs`. After upgrading, `docker image prune` frees the space of the old image.
 
 ## [0.9.0] - 2026-12-03
 

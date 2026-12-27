@@ -18,8 +18,8 @@ services:
   migrator:
     build:
       context: .
-      target: migrator
-    command: pnpm --filter @agentlathe/db migrate
+      target: runner
+    command: node db/dist/migrate.mjs
     environment:
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@postgres/agentplatform
     depends_on:

@@ -1,9 +1,7 @@
 # syntax=docker/dockerfile:1
 #
-# Multi-stage build. Compose picks the target with `build.target`:
-#   - `runner`   the app: Next.js standalone output only, no pnpm or workspace source.
-#   - `migrator` the `builder` stage as-is, since `drizzle-kit` and the migrations
-#                folder do not ship in the standalone output.
+# Multi-stage build. The `runner` stage is the only image to deploy: the Next.js
+# standalone output, plus the migrations and seeds as bundled scripts in `db/dist`.
 
 FROM node:22-slim AS base
 RUN corepack enable && corepack prepare pnpm@10.24.0 --activate
@@ -29,18 +27,16 @@ RUN pnpm install --frozen-lockfile
 # ---- builder: full source, build the Next.js app -----------------------------
 FROM deps AS builder
 COPY . .
-RUN pnpm --filter @agentlathe/web build
+RUN pnpm --filter @agentlathe/web build && pnpm --filter @agentlathe/db bundle
 
-# ---- migrator: reuses the builder stage (full monorepo + drizzle-kit) -------
-FROM builder AS migrator
-CMD ["pnpm", "--filter", "@agentlathe/db", "migrate"]
-
-# ---- runner: minimal runtime image, Next standalone output only --------------
+# ---- runner: minimal runtime image, no workspace source or devDependencies ----
 FROM base AS runner
 ENV NODE_ENV=production
 COPY --from=builder --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=builder --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=builder --chown=node:node /app/apps/web/public ./apps/web/public
+COPY --from=builder --chown=node:node /app/packages/db/dist ./db/dist
+COPY --from=builder --chown=node:node /app/packages/db/drizzle ./db/drizzle
 
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0

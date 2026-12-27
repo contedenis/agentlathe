@@ -111,26 +111,26 @@ docker compose up --build
 
 The dashboard is at **http://localhost:3000**; sign in as `ADMIN_EMAIL`. Registering agentlathe at your identity provider, and Google step by step, are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#sign-in).
 
-Three services come up in order: `postgres` (with a health check), `migrator` (a one-shot container that applies the Drizzle migrations — idempotent — and exits), and `app` (which waits for postgres to be healthy *and* for the migrator to have completed successfully). Nothing else is required.
+Three services come up in order: `postgres` (with a health check), `migrator` (a one-shot container of the app's own image that applies the Drizzle migrations — idempotent — and exits), and `app` (which waits for postgres to be healthy *and* for the migrator to have completed successfully). Nothing else is required.
 
 ### Either way
 
 Compose publishes Postgres on `127.0.0.1:5432`, which `pnpm dev` and host-side tools (`psql`, a GUI) use. If you already run a Postgres on that port, compose fails with a port conflict — change the host port in the `ports` entry of the `postgres` service in `docker-compose.yml` (for example `127.0.0.1:5433:5432`) and use it in `DATABASE_URL`. The compose `app` does not need the port at all: the containers talk to each other over the compose network.
 
-Seeding is optional. The `migrator` image carries the whole workspace, so run the seed script through it:
+Seeding is optional. The image carries the seed scripts, so run them through the `migrator` service:
 
 ```bash
 # 6 agents, 5 skills, 7 HTTP tools, sub-agents, an MCP server, example memories,
 # two paused schedules, a knowledge collection, a skill with a script,
 # and two agents in the chat
-docker compose run --rm migrator pnpm --filter @agentlathe/db seed:demo
+docker compose run --rm migrator node db/dist/seed-demo.mjs
 ```
 
-It is idempotent — it checks for its marker agent (`General orchestrator`) and does nothing if it exists, except that it adds the example memories, schedules, knowledge collection, scripted skill and chat agents to a demo seeded before they existed. General orchestrator is in the chat for everyone, and Support coordinator, which shows its reasoning, for a **Support team** group you add people to on **Users**. The collection's document is indexed by the app's next scheduler tick, which calls the embeddings endpoint. The schedules are created paused, because every scheduled run calls the model: activate them in **Schedules**. There is also `seed:runs`, which fabricates synthetic runs, some with a subject, so the review pages have something to show: metrics over the last 30 days, a transcript for the runs of the last 14, verdicts for the agents that have criteria, and a few open notes on runs that failed one; once someone has signed in, also chat runs of the chat agents, some rated 👍 or 👎. Run it after `seed:demo` to get all of it, including something for **Improve with builder** to read. It makes no real model calls, its conversations are canned and its verdicts invented, and it is **not** idempotent.
+It is idempotent — it checks for its marker agent (`General orchestrator`) and does nothing if it exists, except that it adds the example memories, schedules, knowledge collection, scripted skill and chat agents to a demo seeded before they existed. General orchestrator is in the chat for everyone, and Support coordinator, which shows its reasoning, for a **Support team** group you add people to on **Users**. The collection's document is indexed by the app's next scheduler tick, which calls the embeddings endpoint. The schedules are created paused, because every scheduled run calls the model: activate them in **Schedules**. There is also `seed-runs.mjs`, which fabricates synthetic runs, some with a subject, so the review pages have something to show: metrics over the last 30 days, a transcript for the runs of the last 14, verdicts for the agents that have criteria, and a few open notes on runs that failed one; once someone has signed in, also chat runs of the chat agents, some rated 👍 or 👎. Run it after `seed-demo.mjs` to get all of it, including something for **Improve with builder** to read. It makes no real model calls, its conversations are canned and its verdicts invented, and it is **not** idempotent.
 
-The example tools it creates point at a **public echo service** (httpbingo.org) so the HTTP integration does something visible out of the box. If you chat with a seeded agent, whatever the model sends as tool input goes to a third party — swap those endpoints for your own before using the demo agents for anything real. The seeded model can be overridden with `SEED_MODEL`, which matters if you pointed `PROVIDER_BASE_URL` somewhere that does not serve OpenRouter's catalog — but compose does not forward `SEED_MODEL` from `.env` to the migrator, so pass it explicitly: `docker compose run --rm -e SEED_MODEL=... migrator pnpm --filter @agentlathe/db seed:demo`.
+The example tools it creates point at a **public echo service** (httpbingo.org) so the HTTP integration does something visible out of the box. If you chat with a seeded agent, whatever the model sends as tool input goes to a third party — swap those endpoints for your own before using the demo agents for anything real. The seeded model can be overridden with `SEED_MODEL`, which matters if you pointed `PROVIDER_BASE_URL` somewhere that does not serve OpenRouter's catalog — but compose does not forward `SEED_MODEL` from `.env` to the migrator, so pass it explicitly: `docker compose run --rm -e SEED_MODEL=... migrator node db/dist/seed-demo.mjs`.
 
-The `app` container is the Next.js standalone output, without pnpm or the workspace source — so `docker compose exec app pnpm ...` will not work. Use `docker compose run --rm migrator` for anything that needs the toolchain.
+The `app` container is the Next.js standalone output, without pnpm or the workspace source — so `docker compose exec app pnpm ...` will not work. For anything that needs the toolchain, use a checkout with `pnpm install`.
 
 To point at something other than OpenRouter, set `PROVIDER_BASE_URL` in `.env` (see `.env.example`) — compose forwards it to the app. The judge that evaluates runs is not OpenAI-compatible, so that endpoint will not serve it: set `JUDGE_URL` and `JUDGE_API_KEY` too if you use criteria.
 

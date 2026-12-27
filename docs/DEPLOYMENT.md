@@ -14,7 +14,7 @@ Two things to know when that database is a managed one (Neon, Supabase, RDS and 
 
 - **TLS**: append `?sslmode=require` to `DATABASE_URL` — the `pg` driver honors it, and nothing else in the app needs configuring. Without it, most managed providers refuse the connection.
 - **Poolers**: the app sets `statement_timeout` as a startup parameter of every connection (see below). PgBouncer rejects startup parameters it does not know unless they are listed in `ignore_startup_parameters`; either list it there or set `DB_STATEMENT_TIMEOUT_SECONDS=0`.
-- **Role privileges**: `drizzle-kit migrate` records its journal in a `drizzle` schema that it creates on first run, so the role needs `CREATE` on the *database*, not just on `public`. A role that owns the database is enough; a locked-down role that can only write to `public` fails on the journal, not on your tables. No extensions are required — the schema uses `gen_random_uuid()`, which is core Postgres since 13. pgvector is optional (see below); most managed providers offer it.
+- **Role privileges**: the migration records its journal in a `drizzle` schema that it creates on first run, so the role needs `CREATE` on the *database*, not just on `public`. A role that owns the database is enough; a locked-down role that can only write to `public` fails on the journal, not on your tables. No extensions are required — the schema uses `gen_random_uuid()`, which is core Postgres since 13. pgvector is optional (see below); most managed providers offer it.
 
 **pgvector, optional.** [Knowledge](USAGE.md#knowledge) search works on plain Postgres and returns the same passages with or without the `vector` extension; with it, it is much faster (about 40 ms against 1 s over 10,000 passages in our measurements). To use it, install the extension on the server before you migrate — the `postgresql-16-pgvector` package on Debian/Ubuntu with the PGDG repository, or your managed provider's switch — and the migration creates it in the database. Without it, or without the privilege to create it, the migration prints a notice and goes on. Installed later, run `CREATE EXTENSION vector;` in the database and restart the app, which checks for it once per process. Once the extension exists, a `pg_dump` of the database fails on `CREATE EXTENSION vector` when restored on a server without pgvector.
 
@@ -56,10 +56,10 @@ Note that `pnpm dev` does **not** bind to localhost the way the compose stack do
 
 ## Production deployment
 
-The [`Dockerfile`](../Dockerfile) is a multi-stage build with two consumable targets:
+The [`Dockerfile`](../Dockerfile) builds one image, its `runner` target: the Next.js standalone output, with no workspace source and no devDependencies. It does two jobs, depending on the command:
 
-- **`runner`** — the runtime image. Next.js standalone output only: no pnpm, no workspace source, no devDependencies. This is what serves traffic.
-- **`migrator`** — the full builder stage, kept because `pnpm --filter @agentlathe/db migrate` (which runs `drizzle-kit migrate`) needs `drizzle-kit` and the `packages/db/drizzle` folder, neither of which ships in the standalone output. Run it once per deploy, before the app starts.
+- **Serve traffic**: its default command.
+- **Apply the migrations**: `node db/dist/migrate.mjs`, with `DATABASE_URL` set. Run it once per deploy, before the app starts. It is idempotent.
 
 [`docker-compose.yml`](../docker-compose.yml) is a working reference for that wiring — health check on postgres, `service_completed_successfully` on the migrator, `restart: unless-stopped` on the long-lived services. Adapt it rather than starting from scratch.
 
