@@ -28,6 +28,9 @@ What changed in each version of agentlathe, written for the people running an in
 - A Playground turn that failed had no link to its run.
 - When an answer failed or was stopped before its first word, every message after it was refused, in the chat, the Playground and the builder.
 - Changing tabs on an agent's page while it was refreshing, as right after saving, could reload the page and lose the Playground conversation.
+- The chat's list of agents cut off the first ones when there were too many for the screen.
+- An agent proposed by the builder opened in the form without an ID, so it could not be saved until you wrote one.
+- An agent page with an invalid address showed an error instead of **Not found**.
 - An agent called over MCP that paused for an approval after calling other tools forgot those calls when it went on.
 
 ### Upgrading

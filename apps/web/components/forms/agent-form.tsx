@@ -130,7 +130,9 @@ export function AgentForm({
   const start = { ...initial, ...draft };
 
   const [name, setName] = useState(start.name ?? "");
-  const [slug, setSlug] = useState(start.slug ?? "");
+  const [slug, setSlug] = useState(
+    start.slug ?? (start.name ? agentSlug(start.name) : ""),
+  );
   const [slugTouched, setSlugTouched] = useState(
     mode === "edit" || Boolean(draft?.slug),
   );

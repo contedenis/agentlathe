@@ -136,6 +136,28 @@ describe("AgentForm draft", () => {
   });
 });
 
+describe("AgentForm ID", () => {
+  const form = (draft?: { name: string }) => (
+    <AgentForm
+      catalogs={emptyCatalogs}
+      collections={[]}
+      models={[]}
+      contextFallback={128_000}
+      draft={draft}
+    />
+  );
+
+  it("derives it from the name of a proposal that brings none", () => {
+    render(form({ name: "Refund desk" }));
+    expect(screen.getByLabelText(/^ID/)).toHaveValue("refund-desk");
+  });
+
+  it("starts empty on a blank form", () => {
+    render(form());
+    expect(screen.getByLabelText(/^ID/)).toHaveValue("");
+  });
+});
+
 describe("AgentForm for an existing agent", () => {
   it("shows and saves only what is not part of the draft", async () => {
     const user = userEvent.setup();

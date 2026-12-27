@@ -23,6 +23,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { namesOf, resourcesOf } from "@/lib/agent-build";
 import { getDraftState } from "@/lib/agent-drafts";
+import { isUuid } from "@/lib/api-helpers";
 import { MEMORY_SCOPE_LABEL } from "@/lib/memory-rules";
 import { memoryConfigOf } from "@/lib/memory-settings";
 import { getOpenRouterModels } from "@/lib/openrouter-models";
@@ -48,6 +49,7 @@ export default async function AgentDetailPage({
   searchParams: Promise<{ builder?: string }>;
 }) {
   const [{ id }, { builder }] = await Promise.all([params, searchParams]);
+  if (!isUuid(id)) notFound();
   const [
     agent,
     state,

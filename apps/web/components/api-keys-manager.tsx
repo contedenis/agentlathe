@@ -34,7 +34,7 @@ import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 type AgentOption = { id: string; name: string };
 
 function formatDate(value: Date | string | null): string {
-  return value ? new Date(value).toLocaleDateString() : "never";
+  return value ? new Date(value).toLocaleDateString("en-US") : "never";
 }
 
 function scopeLabel(key: ApiKeyRow): string {

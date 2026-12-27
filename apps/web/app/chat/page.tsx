@@ -15,7 +15,7 @@ export default async function NewChatPage() {
       <ChatTopBar>
         <span className="text-[14px] font-medium">New chat</span>
       </ChatTopBar>
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-6 overflow-y-auto px-4 py-8">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center-safe gap-6 overflow-y-auto px-4 py-8">
         <div className="text-center">
           <h1 className="text-2xl font-semibold tracking-tight">
             Who do you want to talk to?

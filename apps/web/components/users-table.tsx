@@ -129,7 +129,7 @@ export function UsersTable({
                   />
                 </TableCell>
                 <TableCell className="text-[12.5px] text-muted-foreground">
-                  {new Date(user.createdAt).toLocaleDateString()}
+                  {new Date(user.createdAt).toLocaleDateString("en-US")}
                 </TableCell>
               </TableRow>
             );
