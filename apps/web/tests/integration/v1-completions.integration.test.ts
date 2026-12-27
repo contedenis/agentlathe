@@ -306,6 +306,7 @@ describe("POST /v1/chat/completions against a scripted provider (requires Docker
   });
 
   it("emits usage when stream_options.include_usage is set", async () => {
+    const before = await latestRun();
     handleCompletion = streamingCompletion(["ok"]);
 
     const res = await route.POST(
@@ -325,6 +326,9 @@ describe("POST /v1/chat/completions against a scripted provider (requires Docker
     expect(usageFrame).toBeDefined();
     expect(usageFrame.usage.prompt_tokens).toBe(12);
     expect(usageFrame.usage.completion_tokens).toBe(7);
+    await vi.waitFor(async () => {
+      expect((await latestRun())?.id).not.toBe(before?.id);
+    });
   });
 
   it("records a provider failure mid-stream as an errored run, not a healthy one", async () => {
@@ -401,6 +405,34 @@ describe("POST /v1/chat/completions against a scripted provider (requires Docker
       expect(run.status).toBe("ok");
       expect(run.source).toBe("v1");
     });
+  });
+
+  it("passes the client's system and developer messages on, after the agent's own prompt", async () => {
+    let sent: { role: string; content: string }[] = [];
+    handleCompletion = (body, res) => {
+      sent = JSON.parse(body).messages;
+      streamingCompletion(["Hola."])(body, res);
+    };
+
+    const res = await route.POST(
+      completionRequest({
+        model: agent.name,
+        stream: true,
+        messages: [
+          { role: "system", content: "Answer in Spanish." },
+          { role: "developer", content: "Be brief." },
+          { role: "user", content: "hi" },
+        ],
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(contentDeltas(parseSseFrames(await res.text()))).toEqual(["Hola."]);
+    expect(sent.slice(-3).map(({ content }) => content)).toEqual([
+      "Answer in Spanish.",
+      "Be brief.",
+      "hi",
+    ]);
   });
 
   it("injects the agent's memory for the run's subject, records what it saw, and warns about a store it could not load", async () => {

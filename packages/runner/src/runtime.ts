@@ -156,6 +156,7 @@ type RuntimeOptions = {
   stopWhen?: StopCondition<ToolSet>;
   run?: RunContext;
   replay?: Replay;
+  allowSystemInMessages?: boolean;
 };
 
 export async function buildAgentRuntime(
@@ -284,6 +285,8 @@ async function assembleRuntime(
       tools: replayed?.tools ?? toolset,
       stopWhen: options?.stopWhen ?? stepCountIs(agent.maxSteps ?? 20),
       toolApproval: buildApproval?.(approvalToolNames),
+      allowSystemInMessages:
+        options?.allowSystemInMessages ?? Boolean(options?.replay),
       prepareStep: buildPrepareStep(agent),
       telemetry: { functionId: agent.id },
       ...collector.callbacks,

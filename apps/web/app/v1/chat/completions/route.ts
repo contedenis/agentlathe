@@ -118,6 +118,7 @@ export async function POST(req: Request) {
       stats,
     } = await buildAgentRuntime(agent, {
       buildApproval: buildHeadlessToolApproval,
+      allowSystemInMessages: true,
       run: { subjectId, memoryKey: memoryKey.value },
     }));
   } catch (err) {
