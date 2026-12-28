@@ -216,9 +216,9 @@ export const PROCESSING_STALE_MINUTES = 10;
 export const DEFAULT_EMBEDDING_MODEL = "openai/text-embedding-3-small";
 export const PAGE_BREAK = "\f";
 
-export const DEFAULT_AGENT_RUN_TTL_DAYS = 90;
+export const DEFAULT_AGENT_RUN_TTL_DAYS = 180;
 export const MAX_AGENT_RUN_TTL_DAYS = 3650;
-export const DEFAULT_TRANSCRIPT_TTL_DAYS = 14;
+export const DEFAULT_TRANSCRIPT_TTL_DAYS = 180;
 
 export const DEFAULT_TRACK_DASHBOARD_RUNS = true;
 export const DEFAULT_TRACK_V1_RUNS = false;

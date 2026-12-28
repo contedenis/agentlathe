@@ -332,7 +332,9 @@ describe("recordAgentRun / deleteExpiredAgentRuns (requires Docker)", () => {
         runId: oldRun.id,
         input: [{ role: "user", content: "old" }],
         output: [],
-        createdAt: new Date(Date.now() - 20 * DAY_MS),
+        createdAt: new Date(
+          Date.now() - (DEFAULT_TRANSCRIPT_TTL_DAYS + 1) * DAY_MS,
+        ),
       },
       {
         runId: freshRun.id,

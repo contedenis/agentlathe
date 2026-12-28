@@ -1,5 +1,5 @@
 {
-  "id": "ac3abdbd-c37a-4e5f-acf4-ab4cae2d18be",
+  "id": "2cbc633b-f866-4eff-a7e4-02b83ba9e3bf",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -4547,14 +4547,14 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 90
+          "default": 180
         },
         "transcript_ttl_days": {
           "name": "transcript_ttl_days",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 14
+          "default": 180
         },
         "judge_model": {
           "name": "judge_model",

@@ -4,6 +4,14 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+### Changed
+
+- Runs and their transcripts are kept for 180 days by default, instead of 90 and 14, so there is more history to review. Both can still be changed on **Settings**.
+
+### Upgrading
+
+- This version needs a new database: its migrations are merged into one, which stops with an error on a 0.10.0 database and leaves it as it was.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added
