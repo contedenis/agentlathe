@@ -1,10 +1,9 @@
-import { and, count, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
 import { deleteBlobsIfUnused } from "./attachments";
 import { db } from "./client";
 import { deleteObjects } from "./object-storage";
 import {
   agentDrafts,
-  agentFailures,
   agentPublications,
   agentRuns,
   apiKeys,
@@ -20,6 +19,7 @@ import {
   schedules,
   testCaseAttachments,
   testCases,
+  users,
 } from "./schema";
 
 export type SubjectFootprint = {
@@ -27,6 +27,8 @@ export type SubjectFootprint = {
   runs: number;
   transcripts: number;
   chats: number;
+  testCases: number;
+  activeAccount: boolean;
   schedules: Array<{ id: string; name: string }>;
 };
 
@@ -57,39 +59,60 @@ function subjectRuns(subjectId: string) {
 export async function getSubjectFootprint(
   subjectId: string,
 ): Promise<SubjectFootprint> {
-  const [[memories], [runs], [transcripts], [chatCount], scheduleRows] =
-    await Promise.all([
-      db
-        .select({ value: count() })
-        .from(memoryPartitions)
-        .where(subjectPartitions(subjectId)),
-      db
-        .select({ value: count() })
-        .from(agentRuns)
-        .where(eq(agentRuns.subjectId, subjectId)),
-      db
-        .select({ value: count() })
-        .from(runTranscripts)
-        .where(inArray(runTranscripts.runId, subjectRuns(subjectId))),
-      db.select({ value: count() }).from(chats).where(subjectChats(subjectId)),
-      db
-        .select({ id: schedules.id, name: schedules.name })
-        .from(schedules)
-        .where(eq(schedules.subjectId, subjectId))
-        .orderBy(schedules.name),
-    ]);
+  const [
+    [memories],
+    [runs],
+    [transcripts],
+    [chatCount],
+    [cases],
+    accounts,
+    scheduleRows,
+  ] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(memoryPartitions)
+      .where(subjectPartitions(subjectId)),
+    db
+      .select({ value: count() })
+      .from(agentRuns)
+      .where(eq(agentRuns.subjectId, subjectId)),
+    db
+      .select({ value: count() })
+      .from(runTranscripts)
+      .where(inArray(runTranscripts.runId, subjectRuns(subjectId))),
+    db.select({ value: count() }).from(chats).where(subjectChats(subjectId)),
+    db
+      .select({ value: count() })
+      .from(testCases)
+      .where(eq(testCases.subjectId, subjectId)),
+    db
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(sql`${users.id}::text = ${subjectId}`, eq(users.disabled, false)),
+      ),
+    db
+      .select({ id: schedules.id, name: schedules.name })
+      .from(schedules)
+      .where(eq(schedules.subjectId, subjectId))
+      .orderBy(schedules.name),
+  ]);
   return {
     memories: memories.value,
     runs: runs.value,
     transcripts: transcripts.value,
     chats: chatCount.value,
+    testCases: cases.value,
+    activeAccount: accounts.length > 0,
     schedules: scheduleRows,
   };
 }
 
 export async function forgetSubject(
   subjectId: string,
-): Promise<Omit<SubjectFootprint, "schedules"> & { schedules: number }> {
+): Promise<
+  Omit<SubjectFootprint, "activeAccount" | "schedules"> & { schedules: number }
+> {
   const { footprint, storageKeys } = await db.transaction(async (tx) => {
     const [caseBlobs, runBlobs, chatBlobs] = [
       await tx
@@ -122,38 +145,10 @@ export async function forgetSubject(
       .delete(runTranscripts)
       .where(inArray(runTranscripts.runId, subjectRuns(subjectId)))
       .returning({ runId: runTranscripts.runId });
-    await tx.delete(testCases).where(eq(testCases.subjectId, subjectId));
-    await tx.delete(agentFailures).where(
-      and(
-        isNotNull(agentFailures.name),
-        or(
-          inArray(
-            agentFailures.id,
-            db
-              .select({ id: fixDrafts.failureId })
-              .from(fixDrafts)
-              .where(
-                and(
-                  inArray(fixDrafts.runId, subjectRuns(subjectId)),
-                  isNotNull(fixDrafts.failureId),
-                ),
-              ),
-          ),
-          inArray(
-            agentFailures.id,
-            db
-              .select({ id: runFeedback.failureId })
-              .from(runFeedback)
-              .where(
-                and(
-                  inArray(runFeedback.runId, subjectRuns(subjectId)),
-                  isNotNull(runFeedback.failureId),
-                ),
-              ),
-          ),
-        ),
-      ),
-    );
+    const removedCases = await tx
+      .delete(testCases)
+      .where(eq(testCases.subjectId, subjectId))
+      .returning({ id: testCases.id });
     await tx
       .delete(fixDrafts)
       .where(inArray(fixDrafts.runId, subjectRuns(subjectId)));
@@ -215,6 +210,7 @@ export async function forgetSubject(
         runs: runs.length,
         transcripts: transcripts.length,
         chats: removedChats.length,
+        testCases: removedCases.length,
         schedules: removedSchedules.length,
       },
     };

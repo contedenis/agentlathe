@@ -16,6 +16,7 @@ What changed in each version of agentlathe, written for the people running an in
 
 - Runs and their transcripts are kept for 180 days by default, instead of 90 and 14, so there is more history to review. Both can still be changed on **Settings**.
 - Only an admin can delete a memory, or an agent that was used outside the Playground. Editors can still deactivate that agent, and delete one that was only tried.
+- **Forget subject** says how many test cases it deletes, and points to **Users** when the subject is someone whose account can be turned off instead.
 - `seed:runs` gives Ticket classifier a failure that repeats and four test cases, with a result for its draft.
 
 ### Upgrading

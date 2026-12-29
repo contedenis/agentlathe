@@ -389,6 +389,10 @@ describe("test cases (requires Docker)", () => {
     expect(JSON.stringify(kept.input)).not.toContain(file.url);
     expect(await dbModule.getBlob(sha)).toBeDefined();
 
+    expect(await dbModule.getSubjectFootprint(userId)).toMatchObject({
+      testCases: 1,
+      activeAccount: true,
+    });
     await dbModule.forgetSubject(userId);
     expect(await allCases()).toEqual([]);
     expect(await dbModule.getBlob(sha)).toBeUndefined();

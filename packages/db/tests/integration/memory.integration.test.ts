@@ -517,6 +517,7 @@ describe("memory writes and snapshots (requires Docker)", () => {
       runs: 2,
       transcripts: 2,
       chats: 0,
+      testCases: 0,
       schedules: 1,
     });
     expect(await getSubjectFootprint(subject)).toEqual({
@@ -524,6 +525,8 @@ describe("memory writes and snapshots (requires Docker)", () => {
       runs: 0,
       transcripts: 0,
       chats: 0,
+      testCases: 0,
+      activeAccount: false,
       schedules: [],
     });
 

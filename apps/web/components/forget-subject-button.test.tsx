@@ -23,6 +23,8 @@ describe("ForgetSubjectButton", () => {
           runs: 1,
           transcripts: 1,
           chats: 0,
+          testCases: 3,
+          activeAccount: false,
           schedules: [{ id: "s1", name: "Follow-up" }],
         }}
         redirectTo="/runs"
@@ -35,6 +37,10 @@ describe("ForgetSubjectButton", () => {
     expect(
       screen.getByText(/1 schedule that acts for it: Follow-up/),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(/3 test cases copied from its conversations/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/turn off their account/)).toBeNull();
     expect(apiRequest).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Forget subject" }));
@@ -43,5 +49,33 @@ describe("ForgetSubjectButton", () => {
       body: JSON.stringify({ subjectId: "customer-123" }),
     });
     expect(push).toHaveBeenCalledWith("/runs");
+  });
+
+  it("points to turning the account off when the subject still has one", async () => {
+    render(
+      <ForgetSubjectButton
+        subjectId="user-1"
+        footprint={{
+          memories: 0,
+          runs: 1,
+          transcripts: 1,
+          chats: 1,
+          testCases: 0,
+          activeAccount: true,
+          schedules: [],
+        }}
+        redirectTo="/runs"
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Forget subject" }),
+    );
+    expect(screen.getByText(/turn off their account on/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute(
+      "href",
+      "/users",
+    );
+    expect(screen.queryByText(/test case/)).toBeNull();
   });
 });

@@ -467,6 +467,7 @@ describe("memory routes (requires Docker)", () => {
       runs: 1,
       transcripts: 0,
       chats: 0,
+      testCases: 0,
       schedules: 0,
     });
     expect((await queries.getMemoryStore(store.id))?.partitions).toEqual([]);

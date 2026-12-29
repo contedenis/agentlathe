@@ -303,7 +303,7 @@ describe("agent failures (requires Docker)", () => {
     expect((await failuresModule.getAgentFailures(agentId)).ungrouped).toBe(1);
   });
 
-  it("deletes the group names written from a forgotten subject's texts", async () => {
+  it("keeps a failure and the other people's notes in it when a subject is forgotten", async () => {
     await addNote(await addRun({ subjectId: "customer-1" }), "No return limit");
     const other = await addNote(await addRun(), "Forgot the limit");
     answer = () => ({
@@ -317,12 +317,15 @@ describe("agent failures (requires Docker)", () => {
         .select()
         .from(dbModule.agentFailures)
         .where(eq(dbModule.agentFailures.agentId, agentId)),
-    ).toEqual([]);
+    ).toMatchObject([{ name: "Omits the limit" }]);
     const [kept] = await dbModule.db
       .select()
       .from(dbModule.fixDrafts)
       .where(eq(dbModule.fixDrafts.id, other));
-    expect(kept.failureId).toBeNull();
+    expect(kept.failureId).not.toBeNull();
+    expect(
+      (await failuresModule.getAgentFailures(agentId)).failures,
+    ).toMatchObject([{ name: "Omits the limit", runs: 1 }]);
   });
 
   it("ungroups the notes of a criterion when its question changes", async () => {

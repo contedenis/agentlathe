@@ -1,6 +1,7 @@
 "use client";
 
 import type { SubjectFootprint } from "@agentlathe/db";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -85,6 +86,12 @@ export function ForgetSubjectButton({
               account, and all their messages.
             </li>
           )}
+          {footprint.testCases > 0 && (
+            <li>
+              {plural(footprint.testCases, "test case", "test cases")} copied
+              from its conversations.
+            </li>
+          )}
           {footprint.schedules.length > 0 && (
             <li>
               {plural(
@@ -101,6 +108,15 @@ export function ForgetSubjectButton({
           What its runs saved in other memories, an agent memory or one with a
           custom key, stays there.
         </p>
+        {footprint.activeAccount && (
+          <p className="text-sm text-muted-foreground">
+            If this person only left the company, turn off their account on{" "}
+            <Link href="/users" className="text-foreground underline">
+              Users
+            </Link>{" "}
+            instead: nothing is deleted.
+          </p>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
             Cancel
