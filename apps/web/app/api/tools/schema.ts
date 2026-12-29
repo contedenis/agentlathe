@@ -11,6 +11,7 @@ const base = {
       message: "must be a valid JSON Schema",
     }),
   needsApproval: z.boolean().optional(),
+  readOnly: z.boolean().nullable().optional(),
   isActive: z.boolean().optional(),
 };
 

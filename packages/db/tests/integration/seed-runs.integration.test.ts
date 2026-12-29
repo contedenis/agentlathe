@@ -133,6 +133,62 @@ describe("seedRuns (requires Docker)", () => {
       );
   });
 
+  it("gives Ticket classifier test cases once, with a result for its draft", async () => {
+    const { seedRuns } = await import("../../src/seed-runs");
+    const before = await db.select().from(schema.testCases);
+    await seedRuns();
+    const cases = await db.select().from(schema.testCases);
+    expect(before).toHaveLength(4);
+    expect(cases.map((row) => row.id).sort()).toEqual(
+      before.map((row) => row.id).sort(),
+    );
+
+    const [run] = await db.select().from(schema.testRuns);
+    const results = await db.select().from(schema.testResults);
+    const verdictsOf = (versionId: string | null) =>
+      [...cases]
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .map(
+          (row) =>
+            results.find(
+              (result) =>
+                result.testCaseId === row.id &&
+                result.agentVersionId === versionId,
+            )?.status,
+        );
+    expect(verdictsOf(run.publishedVersionId)).toEqual([
+      "fail",
+      "fail",
+      "pass",
+      "pass",
+    ]);
+    expect(verdictsOf(run.draftVersionId)).toEqual([
+      "pass",
+      "pass",
+      "fail",
+      "pass",
+    ]);
+    const [draft] = await db.select().from(schema.agentDrafts);
+    expect(draft.updatedAt.getTime()).toBeLessThanOrEqual(
+      run.startedAt.getTime(),
+    );
+
+    for (const failure of await db.select().from(schema.agentFailures)) {
+      const notes = await db
+        .select({ agentId: schema.agentRuns.agentId })
+        .from(schema.fixDrafts)
+        .innerJoin(
+          schema.agentRuns,
+          eq(schema.agentRuns.id, schema.fixDrafts.runId),
+        )
+        .where(eq(schema.fixDrafts.failureId, failure.id));
+      expect(notes.length).toBeGreaterThan(1);
+      expect(notes.every((note) => note.agentId === failure.agentId)).toBe(
+        true,
+      );
+    }
+  });
+
   it("gives the demo agents a scripted skill, and their runs transcripts, verdicts and open notes", async () => {
     const { seedDemo } = await import("../../src/seed-demo");
     await seedDemo();
@@ -152,6 +208,7 @@ describe("seedRuns (requires Docker)", () => {
     expect(scripted.script).toContain("insideWindow");
 
     await db.delete(schema.agentRuns);
+    await db.delete(schema.testCases);
     const { seedRuns } = await import("../../src/seed-runs");
     await seedRuns();
 

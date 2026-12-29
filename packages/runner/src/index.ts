@@ -16,6 +16,7 @@ export {
   planCompaction,
 } from "./compaction";
 export type { RunContext } from "./context";
+export { planFailureGroups } from "./failure-groups";
 export {
   type AgentProgress,
   generateWithApprovals,
@@ -45,6 +46,7 @@ export {
   type RunRecorder,
   type RunRecorderOptions,
 } from "./recording";
+export { runTestCase } from "./run-test-case";
 export { buildAgentRuntime } from "./runtime";
 export { runScript, SCRIPT_TIMEOUT_MS, ScriptError } from "./sandbox";
 export {
@@ -52,5 +54,11 @@ export {
   type ToolActivity,
   type ToolActivityState,
 } from "./stream-ui";
-export { discoverMcpTools } from "./tools";
-export type { AgentVersionSnapshot } from "./versions";
+export type { TestCall } from "./test-calls";
+export { draftTestQuestion, type TestQuestion } from "./test-question";
+export { discoverMcpTools, type ToolOrigin } from "./tools";
+export {
+  type AgentVersionSnapshot,
+  agentVersionHash,
+  resolveAgentVersion,
+} from "./versions";

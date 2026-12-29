@@ -1,5 +1,5 @@
 import { db, fixDrafts } from "@agentlathe/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { dbErrorResponse, isUuid, parseBody } from "@/lib/api-helpers";
 import { fixDraftUpdateSchema, toFixDrafts } from "@/lib/fix-drafts";
 
@@ -21,7 +21,10 @@ export async function PATCH(
       .set({
         ...(status !== undefined && { status }),
         ...(category !== undefined && { category }),
-        ...(rationale !== undefined && { rationale }),
+        ...(rationale !== undefined && {
+          rationale,
+          failureId: sql`case when ${fixDrafts.rationale} = ${rationale}::text then ${fixDrafts.failureId} end`,
+        }),
         ...(proposedValue !== undefined && { proposedValue }),
       })
       .where(and(eq(fixDrafts.id, draftId), eq(fixDrafts.runId, id)))

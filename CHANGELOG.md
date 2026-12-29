@@ -4,9 +4,17 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+### Added
+
+- **Failures that repeat.** An agent's **Evaluation** tab lists what goes wrong most, by how many runs it happened in, with the runs behind each failure. Failed verdicts are joined by criterion. **Mark as fixed** takes a failure off the list, and it comes back if it happens again. Open notes and 👎 comments are joined when you press **Group them**, which sends them, and the agent's criteria, to the builder model.
+- **Test cases.** From a failure that repeats, **Add cases** turns some of its runs into test cases, with a question that says whether it is fixed. Each failure shows how many cases it has, and is never offered the same conversation twice. **Add good runs** does it with runs people were happy with. Each case keeps its own copy of the conversation, so it does not expire with the run.
+- **Run the test cases with a draft.** **Run with the draft** answers every case with the published agent and with the draft, and the judge says which pass. It works in the background. A call the original run made gets its recorded result, a new call to a tool marked **Only reads** is made once and kept, and any other is simulated: nothing is sent or changed. The result says what the draft fixes and what it breaks, each case opens to both answers, and **Review and publish** warns when a case does not pass, without stopping you. When the judge is not sure, you decide. Each case uses tokens of the agent's model and the judge's.
+- Tools can be marked **Only reads**: HTTP tools in their form, MCP tools with the eye next to the shield.
+
 ### Changed
 
 - Runs and their transcripts are kept for 180 days by default, instead of 90 and 14, so there is more history to review. Both can still be changed on **Settings**.
+- `seed:runs` gives Ticket classifier a failure that repeats and four test cases, with a result for its draft.
 
 ### Upgrading
 

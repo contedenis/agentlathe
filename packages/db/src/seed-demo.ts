@@ -81,6 +81,7 @@ const TOOLS = [
     description: "Returns the operational status of a service by name.",
     endpoint: ECHO,
     needsApproval: false,
+    readOnly: true,
     inputSchema: {
       type: "object",
       properties: {
@@ -136,6 +137,7 @@ const TOOLS = [
     description: "Converts an amount between two currencies.",
     endpoint: ECHO,
     needsApproval: false,
+    readOnly: true,
     inputSchema: {
       type: "object",
       properties: {
@@ -151,6 +153,7 @@ const TOOLS = [
     description: "Returns the series of a metric over a date range.",
     endpoint: ECHO,
     needsApproval: false,
+    readOnly: true,
     inputSchema: {
       type: "object",
       properties: {

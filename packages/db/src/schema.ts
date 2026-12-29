@@ -16,6 +16,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import {
@@ -55,6 +56,8 @@ import {
   type RunWarning,
   SCHEDULE_FREQUENCIES,
   SCHEDULE_OCCURRENCE_STATUSES,
+  TEST_CASE_KINDS,
+  TEST_RESULT_STATUSES,
   USER_ROLES,
 } from "./constants";
 
@@ -118,6 +121,7 @@ export const tools = pgTable("tools", {
   endpoint: text("endpoint").notNull(),
   inputSchema: jsonb("input_schema").notNull(),
   needsApproval: boolean("needs_approval").notNull().default(false),
+  readOnly: boolean("read_only"),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
@@ -456,9 +460,14 @@ export const runFeedback = pgTable(
     reviewedByUserId: uuid("reviewed_by_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
+    failureId: uuid("failure_id").references(
+      (): AnyPgColumn => agentFailures.id,
+      { onDelete: "set null" },
+    ),
   },
   (table) => [
     index("run_feedback_user_id_idx").on(table.userId),
+    index("run_feedback_failure_id_idx").on(table.failureId),
     check(
       "run_feedback_rating_check",
       sql`${table.rating} in (${sqlInList(RUN_FEEDBACK_RATINGS)})`,
@@ -479,12 +488,17 @@ export const fixDrafts = pgTable(
     rationale: text("rationale").notNull(),
     proposedValue: text("proposed_value"),
     status: text("status").notNull().default("open"),
+    failureId: uuid("failure_id").references(
+      (): AnyPgColumn => agentFailures.id,
+      { onDelete: "set null" },
+    ),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
     index("fix_drafts_run_id_idx").on(table.runId),
+    index("fix_drafts_failure_id_idx").on(table.failureId),
     index("fix_drafts_status_idx").on(table.status),
     check(
       "fix_drafts_category_check",
@@ -531,6 +545,150 @@ export const agentCriteria = pgTable(
     check(
       "agent_criteria_thresholds_check",
       sql`0 <= ${table.failBelow} and ${table.failBelow} <= ${table.passAbove} and ${table.passAbove} <= 1`,
+    ),
+  ],
+);
+
+export type TestCaseMemory = {
+  storeId: string;
+  partitionKey: string;
+  revision: number;
+  entries: {
+    shortId: string;
+    content: string;
+    pinned: boolean;
+    updatedAt: string;
+  }[];
+};
+
+export const testCases = pgTable(
+  "test_cases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    sourceRunId: uuid("source_run_id").references(() => agentRuns.id, {
+      onDelete: "set null",
+    }),
+    failureId: uuid("failure_id"),
+    subjectId: text("subject_id"),
+    kind: text("kind").notNull(),
+    question: text("question"),
+    passDescription: text("pass_description"),
+    failDescription: text("fail_description"),
+    appliesWhen: text("applies_when"),
+    failBelow: real("fail_below"),
+    passAbove: real("pass_above"),
+    message: text("message").notNull(),
+    input: jsonb("input").notNull(),
+    output: jsonb("output").notNull(),
+    memory: jsonb("memory").$type<TestCaseMemory[]>().notNull(),
+    savedCalls: jsonb("saved_calls").notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("test_cases_agent_id_idx").on(table.agentId),
+    index("test_cases_subject_id_idx").on(table.subjectId),
+    uniqueIndex("test_cases_source_run_id_failure_id_idx").on(
+      table.sourceRunId,
+      table.failureId,
+    ),
+    uniqueIndex("test_cases_good_source_run_id_idx")
+      .on(table.sourceRunId)
+      .where(sql`${table.failureId} is null`),
+    check(
+      "test_cases_kind_check",
+      sql`${table.kind} in (${sqlInList(TEST_CASE_KINDS)})`,
+    ),
+    check(
+      "test_cases_question_check",
+      sql`(${table.kind} = 'good') = (${table.question} is null)`,
+    ),
+  ],
+);
+
+export const testResults = pgTable(
+  "test_results",
+  {
+    testCaseId: uuid("test_case_id")
+      .notNull()
+      .references(() => testCases.id, { onDelete: "cascade" }),
+    agentVersionId: uuid("agent_version_id")
+      .notNull()
+      .references(() => agentVersions.id, { onDelete: "cascade" }),
+    status: text("status").notNull(),
+    pPass: real("p_pass"),
+    reviewedVerdict: text("reviewed_verdict"),
+    output: jsonb("output").notNull(),
+    calls: jsonb("calls").notNull(),
+    error: text("error"),
+    durationMs: integer("duration_ms").notNull(),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.testCaseId, table.agentVersionId] }),
+    index("test_results_agent_version_id_idx").on(table.agentVersionId),
+    check(
+      "test_results_status_check",
+      sql`${table.status} in (${sqlInList(TEST_RESULT_STATUSES)})`,
+    ),
+    check(
+      "test_results_reviewed_verdict_check",
+      sql`${table.reviewedVerdict} in (${sqlInList(REVIEWED_VERDICTS)})`,
+    ),
+  ],
+);
+
+export const testRuns = pgTable("test_runs", {
+  agentId: uuid("agent_id")
+    .primaryKey()
+    .references(() => agents.id, { onDelete: "cascade" }),
+  claimId: uuid("claim_id"),
+  publishedVersionId: uuid("published_version_id")
+    .notNull()
+    .references(() => agentVersions.id, { onDelete: "cascade" }),
+  draftVersionId: uuid("draft_version_id").references(() => agentVersions.id, {
+    onDelete: "cascade",
+  }),
+  total: integer("total").notNull(),
+  done: integer("done").notNull().default(0),
+  startedAt: timestamp("started_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  heartbeatAt: timestamp("heartbeat_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
+
+export const agentFailures = pgTable(
+  "agent_failures",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    criterionId: uuid("criterion_id")
+      .unique()
+      .references(() => agentCriteria.id, { onDelete: "cascade" }),
+    name: text("name"),
+    fixedAt: timestamp("fixed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("agent_failures_agent_id_idx").on(table.agentId),
+    check(
+      "agent_failures_name_check",
+      sql`num_nonnulls(${table.criterionId}, ${table.name}) = 1`,
     ),
   ],
 );
@@ -648,6 +806,18 @@ export const agentMcpTools = pgTable(
     }),
     index("agent_mcp_tools_server_id_idx").on(table.serverId),
   ],
+);
+
+export const mcpToolMarks = pgTable(
+  "mcp_tool_marks",
+  {
+    serverId: uuid("server_id")
+      .notNull()
+      .references(() => mcpServers.id, { onDelete: "cascade" }),
+    toolName: text("tool_name").notNull(),
+    readOnly: boolean("read_only").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.serverId, table.toolName] })],
 );
 
 export const memoryStores = pgTable(
@@ -1203,6 +1373,22 @@ export const runAttachments = pgTable(
   (table) => [
     primaryKey({ columns: [table.runId, table.sha256] }),
     index("run_attachments_sha256_idx").on(table.sha256),
+  ],
+);
+
+export const testCaseAttachments = pgTable(
+  "test_case_attachments",
+  {
+    testCaseId: uuid("test_case_id")
+      .notNull()
+      .references(() => testCases.id, { onDelete: "cascade" }),
+    sha256: text("sha256")
+      .notNull()
+      .references(() => attachmentBlobs.sha256, { onDelete: "restrict" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.testCaseId, table.sha256] }),
+    index("test_case_attachments_sha256_idx").on(table.sha256),
   ],
 );
 

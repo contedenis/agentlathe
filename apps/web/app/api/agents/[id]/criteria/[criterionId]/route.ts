@@ -1,4 +1,4 @@
-import { agentCriteria, db } from "@agentlathe/db";
+import { agentCriteria, agentFailures, db } from "@agentlathe/db";
 import { and, eq } from "drizzle-orm";
 import { dbErrorResponse, isUuid, parseBody } from "@/lib/api-helpers";
 import {
@@ -27,6 +27,7 @@ export async function PATCH(req: Request, { params }: Params) {
   try {
     const [current] = await db
       .select({
+        question: agentCriteria.question,
         failBelow: agentCriteria.failBelow,
         passAbove: agentCriteria.passAbove,
       })
@@ -38,11 +39,18 @@ export async function PATCH(req: Request, { params }: Params) {
     if (!thresholdsInOrder({ ...current, ...changes }))
       return Response.json({ error: thresholdOrderError }, { status: 400 });
 
-    const [criterion] = await db
-      .update(agentCriteria)
-      .set({ ...changes, updatedAt: new Date() })
-      .where(where)
-      .returning();
+    const criterion = await db.transaction(async (tx) => {
+      if (changes.question && changes.question !== current.question)
+        await tx
+          .delete(agentFailures)
+          .where(eq(agentFailures.criterionId, criterionId));
+      const [updated] = await tx
+        .update(agentCriteria)
+        .set({ ...changes, updatedAt: new Date() })
+        .where(where)
+        .returning();
+      return updated;
+    });
     if (!criterion)
       return Response.json({ error: "Criterion not found." }, { status: 404 });
     return Response.json(criterion);

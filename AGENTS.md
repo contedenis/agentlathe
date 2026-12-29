@@ -10,7 +10,7 @@ Working guide for coding agents and anyone about to change this codebase. It rec
 
 A self-hosted workshop for AI agents: define them in a DB, expose each as an OpenAI-compatible model, and **review what they actually did**. See [`README.md`](README.md) for the product framing and [`docs/USAGE.md`](docs/USAGE.md) for what each feature does.
 
-Deliberately absent, in roadmap order: **regression sets** (repeating many recorded runs at once against a draft and judging them; today a draft is tried against one run at a time) — plus, orthogonal to that chain, **native provider SDKs**: any OpenAI-compatible endpoint already connects via `PROVIDER_BASE_URL`, and one instance-wide `CONTEXT_LIMIT_FALLBACK` covers an endpoint that reports no context sizes; absent are native Anthropic support and per-model `/models` metadata fallbacks. Do not add any of them uninvited.
+Deliberately absent: **native provider SDKs**: any OpenAI-compatible endpoint already connects via `PROVIDER_BASE_URL`, and one instance-wide `CONTEXT_LIMIT_FALLBACK` covers an endpoint that reports no context sizes; absent are native Anthropic support and per-model `/models` metadata fallbacks. Do not add them uninvited.
 
 ## Commands
 
@@ -84,6 +84,9 @@ The mechanism is documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#met
 
 - **Verdicts derive from probabilities, applicability first** (`deriveStatus`, `apps/web/lib/evaluation-verdict.ts`): when a criterion has `applies_when`, `p_applies < fail_below` → `not_applicable` and `p_applies < pass_above` → `needs_review`; only then `p_pass < fail_below` → `fail`, `p_pass >= pass_above` → `pass`, anything between → `needs_review`. A run that ends on a pending approval is `skipped`/`awaiting_approval` without calling the judge, and a `max_tokens_exceeded` rejection is `skipped`/`too_long`, never an error — there is no token estimation.
 - Re-evaluating upserts on `(run_id, criterion_id)`: a real judgement replaces the row, and `reviewed_verdict` survives it when the judged question text is unchanged (a human review belongs to the question it answered) and is cleared only when the question was edited; an `error`/`skipped` outcome never overwrites a judged row. The judge sees earlier turns as user-only context under a header; keep the header strings in `evaluation-input.ts`.
+- **A failure's name is written from notes and comments**, so `forgetSubject` deletes every named `agent_failures` row the subject's texts were grouped under, and changing a note's or a comment's text clears its `failure_id`. Grouping runs only from its button, never on its own.
+- **A test case is a full copy of its run**, because the run, its chat and its memory can all go first. What it points at must be copied or referenced from `test_case_attachments`, never through the chat or `memory_seen`; and it has no TTL, so whatever it copies about a subject must go in `forgetSubject`.
+- **Running test cases never changes anything outside.** `testTools` (`packages/runner/src/test-calls.ts`) makes a real call only to a tool marked `read_only = true`; unmarked and false are both simulated, at every sub-agent depth through `RuntimeCtx.testing`. A new kind of tool that reaches outside must be in `OUTSIDE_KINDS`. These answers are not runs: no `createRecorder`, no `agent_runs` row, no memory writes.
 
 ### Runner rules (AI SDK 7 — verify against the code, never invent APIs)
 

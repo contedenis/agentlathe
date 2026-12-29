@@ -37,6 +37,16 @@ export type ToolKind =
   | "memory"
   | "knowledge";
 
+export type ToolOrigin =
+  | { toolId: string }
+  | { serverId: string; toolName: string };
+
+export type ToolMark = { origin?: ToolOrigin; readOnly?: boolean | null };
+
+const toolMarks = new WeakMap<ToolSet[string], ToolMark>();
+
+export const toolMark = (toolDef: ToolSet[string]) => toolMarks.get(toolDef);
+
 const TRUNCATION_SUFFIX = "[truncated]";
 const HTTP_TOOL_TIMEOUT_MS = 30_000;
 
@@ -70,11 +80,13 @@ async function readCappedText(
 }
 
 export type HttpToolRow = {
+  id?: string;
   name: string;
   description: string;
   endpoint: string;
   inputSchema: unknown;
   needsApproval: boolean;
+  readOnly?: boolean | null;
 };
 
 export async function loadHttpToolRows(
@@ -83,11 +95,13 @@ export async function loadHttpToolRows(
 ): Promise<HttpToolRow[]> {
   const query = db
     .select({
+      id: tools.id,
       name: tools.name,
       description: tools.description,
       endpoint: tools.endpoint,
       inputSchema: tools.inputSchema,
       needsApproval: tools.needsApproval,
+      readOnly: tools.readOnly,
     })
     .from(tools);
   return links
@@ -182,6 +196,10 @@ export async function loadHttpTools(
         },
       }),
     );
+    toolMarks.set(result[name], {
+      origin: row.id ? { toolId: row.id } : undefined,
+      readOnly: row.readOnly,
+    });
     if (row.needsApproval) approvalToolNames.add(name);
   }
   return { tools: result, approvalToolNames };
@@ -359,6 +377,10 @@ async function connectMcp(
         mcpToolName(conn.name, name),
         withCallTimeout(mcpTool, resultLimit),
       );
+      toolMarks.set(selected[finalName], {
+        origin: { serverId: conn.id, toolName: name },
+        readOnly: conn.readOnlyMarks?.[name],
+      });
       if (conn.approvalToolNames.includes(name)) approvalNames.add(finalName);
     }
     return { tools: selected, approvalNames, client, missing };
@@ -478,6 +500,7 @@ export async function buildSubAgentTools(
           subAgentBudget: ctx.subAgentBudget,
           run: ctx.run,
           memoryDrafts: ctx.memoryDrafts,
+          testing: ctx.testing,
         };
         const { agent, cleanup, stats } = await buildSubAgentRuntime(
           childId,

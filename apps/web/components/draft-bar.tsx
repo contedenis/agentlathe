@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/chat/confirm-dialog";
 import { DraftChangesDialog } from "@/components/draft-changes-dialog";
 import { Button } from "@/components/ui/button";
 import { DRAFT_FIELD_LABEL } from "@/lib/draft-changes";
+import { type DraftTests, publishWarning } from "@/lib/test-outcomes";
 import type { AgentDraftEditor } from "@/lib/use-agent-draft";
 import { cn } from "@/lib/utils";
 
@@ -59,6 +60,7 @@ export function DraftBar({
   agentId,
   agentName,
   draft,
+  tests,
   names,
   onPublished,
   onReplaced,
@@ -66,6 +68,7 @@ export function DraftBar({
   agentId: string;
   agentName: string;
   draft: AgentDraftEditor;
+  tests: DraftTests;
   names: Record<string, string>;
   onPublished: () => void;
   onReplaced: () => void;
@@ -259,6 +262,7 @@ export function DraftBar({
             ? `Changed in both: ${draft.conflicts.map((field) => DRAFT_FIELD_LABEL[field]).join(", ")}. Compare, then close this and choose which one to publish.`
             : "People in the chat, the API, MCP and schedules get this from their next message or run."
         }
+        warning={publishWarning(tests, draft)}
         from={published}
         to={draft.config}
         names={names}

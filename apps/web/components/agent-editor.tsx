@@ -17,6 +17,7 @@ import type { DraftState } from "@/lib/agent-drafts";
 import type { AgentDraft as AgentProposalDraft } from "@/lib/builder/proposal";
 import { apiRequest } from "@/lib/mutate";
 import type { ModelOption } from "@/lib/openrouter-models";
+import type { DraftTests } from "@/lib/test-outcomes";
 import { useAgentDraft } from "@/lib/use-agent-draft";
 
 async function markApplied(notes: AddressedNote[]) {
@@ -44,6 +45,7 @@ async function markApplied(notes: AddressedNote[]) {
 export function AgentEditor({
   initial,
   state,
+  tests,
   names,
   catalogs,
   collections,
@@ -58,6 +60,7 @@ export function AgentEditor({
 }: {
   initial: AgentFormValues;
   state: DraftState;
+  tests: DraftTests;
   names: Record<string, string>;
   catalogs: ToolPickerCatalogs;
   collections: KnowledgeCatalogItem[];
@@ -155,6 +158,7 @@ export function AgentEditor({
               agentId={initial.id}
               agentName={initial.name}
               draft={draft}
+              tests={tests}
               names={names}
               onPublished={offerToCloseNotes}
               onReplaced={() => setNotes([])}

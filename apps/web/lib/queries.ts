@@ -13,6 +13,7 @@ import {
   fixDrafts,
   isUuid,
   mcpServers,
+  mcpToolMarks,
   type ReviewedVerdict,
   type RunEvaluationSkipReason,
   type RunEvaluationStatus,
@@ -515,7 +516,7 @@ export async function getAgentDetail(id: string) {
 }
 
 export async function getAgentFormCatalogs(excludeAgentId?: string) {
-  const [skillRows, toolRows, mcpRows, agentRows] = await Promise.all([
+  const [skillRows, toolRows, mcpRows, agentRows, marks] = await Promise.all([
     db.select().from(skills).where(eq(skills.isActive, true)),
     db.select().from(tools).where(eq(tools.isActive, true)),
     db
@@ -523,12 +524,18 @@ export async function getAgentFormCatalogs(excludeAgentId?: string) {
       .from(mcpServers)
       .where(eq(mcpServers.isActive, true)),
     db.select().from(agents).where(eq(agents.isActive, true)),
+    db.select().from(mcpToolMarks).where(eq(mcpToolMarks.readOnly, true)),
   ]);
 
   return {
     skills: skillRows,
     tools: toolRows,
-    mcpServers: mcpRows,
+    mcpServers: mcpRows.map((server) => ({
+      ...server,
+      readOnlyTools: marks
+        .filter((mark) => mark.serverId === server.id)
+        .map((mark) => mark.toolName),
+    })),
     subAgentCandidates: excludeAgentId
       ? agentRows.filter((agent) => agent.id !== excludeAgentId)
       : agentRows,

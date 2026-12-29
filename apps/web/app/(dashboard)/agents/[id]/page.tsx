@@ -16,7 +16,9 @@ import { AgentTabs } from "@/components/agent-tabs";
 import { AgentWarningsBanner } from "@/components/agent-warnings-banner";
 import { BreadcrumbTitle } from "@/components/breadcrumb-title";
 import { CriteriaPanel } from "@/components/criteria-panel";
+import { FailuresPanel } from "@/components/failures-panel";
 import { PageHeader } from "@/components/page-header";
+import { TestCasesPanel } from "@/components/test-cases-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -24,6 +26,7 @@ import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { namesOf, resourcesOf } from "@/lib/agent-build";
 import { getDraftState } from "@/lib/agent-drafts";
 import { isUuid } from "@/lib/api-helpers";
+import { getAgentFailures } from "@/lib/failures";
 import { MEMORY_SCOPE_LABEL } from "@/lib/memory-rules";
 import { memoryConfigOf } from "@/lib/memory-settings";
 import { getOpenRouterModels } from "@/lib/openrouter-models";
@@ -38,6 +41,8 @@ import { listCollectionOptions } from "@/lib/queries-knowledge";
 import { countRunWarnings, WARNING_WINDOW_DAYS } from "@/lib/queries-memory";
 import { listAgentSchedules } from "@/lib/queries-schedules";
 import { describeTrigger } from "@/lib/scheduler/calendar";
+import { coveredFailures } from "@/lib/test-cases";
+import { getTestCases } from "@/lib/test-runs";
 
 const MEMORY_CONTEXT_SHARE = 0.25;
 
@@ -55,6 +60,8 @@ export default async function AgentDetailPage({
     state,
     criteriaData,
     copySources,
+    failures,
+    testCases,
     agentSchedules,
     runWarnings,
     catalogs,
@@ -68,6 +75,11 @@ export default async function AgentDetailPage({
     getDraftState(id),
     getAgentCriteria(id),
     getCriteriaCopySources(id),
+    getAgentFailures(id).then(async (found) => ({
+      ...found,
+      covered: await coveredFailures(id, found.failures),
+    })),
+    getTestCases(id),
     listAgentSchedules(id),
     countRunWarnings(id),
     getAgentFormCatalogs(id),
@@ -200,6 +212,7 @@ export default async function AgentDetailPage({
             },
           }}
           state={state}
+          tests={testCases}
           names={names}
           catalogs={catalogs}
           collections={collections}
@@ -274,7 +287,11 @@ export default async function AgentDetailPage({
           </Card>
         </AgentEditor>
 
-        <TabsContent value="evaluation" keepMounted className="mt-3">
+        <TabsContent
+          value="evaluation"
+          keepMounted
+          className="mt-3 flex flex-col gap-6"
+        >
           <CriteriaPanel
             agentId={id}
             autoEvaluate={agent.autoEvaluate}
@@ -282,6 +299,16 @@ export default async function AgentDetailPage({
             criteria={criteriaData.criteria}
             lastEvaluationError={criteriaData.lastEvaluationError}
             copySources={copySources}
+          />
+          <FailuresPanel
+            agentId={id}
+            builderConfigured={Boolean(settings.builderModel)}
+            {...failures}
+          />
+          <TestCasesPanel
+            agentId={id}
+            draftSavedAt={state.draft?.savedAt ?? null}
+            {...testCases}
           />
         </TabsContent>
 

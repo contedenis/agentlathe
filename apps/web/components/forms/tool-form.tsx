@@ -18,6 +18,7 @@ type ToolFormValues = {
   endpoint: string;
   inputSchema: unknown;
   needsApproval: boolean;
+  readOnly: boolean | null;
 };
 
 const DEFAULT_SCHEMA = '{\n  "type": "object",\n  "properties": {}\n}';
@@ -42,6 +43,7 @@ export function ToolForm({
   const [needsApproval, setNeedsApproval] = useState(
     initial?.needsApproval ?? false,
   );
+  const [readOnly, setReadOnly] = useState(initial?.readOnly ?? false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,7 +60,15 @@ export function ToolForm({
     }
 
     setPending(true);
-    const body = { name, description, endpoint, inputSchema, needsApproval };
+    const unmarked = (initial?.readOnly ?? null) === null;
+    const body = {
+      name,
+      description,
+      endpoint,
+      inputSchema,
+      needsApproval,
+      readOnly: !readOnly && unmarked ? null : readOnly,
+    };
     try {
       if (mode === "create") {
         await apiRequest("/api/tools", {
@@ -126,6 +136,21 @@ export function ToolForm({
             onCheckedChange={setNeedsApproval}
           />
           <Label htmlFor="needsApproval">Requires approval</Label>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2">
+            <Switch
+              id="readOnly"
+              checked={readOnly}
+              onCheckedChange={setReadOnly}
+              aria-describedby="readOnly-hint"
+            />
+            <Label htmlFor="readOnly">Only reads</Label>
+          </div>
+          <p id="readOnly-hint" className="text-xs text-muted-foreground">
+            It changes nothing when called. An agent&apos;s test cases can call
+            it for real; the others are simulated.
+          </p>
         </div>
       </div>
       <SheetFooter className="flex-row items-center justify-end gap-2 border-t">

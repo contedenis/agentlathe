@@ -1,9 +1,10 @@
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { deleteBlobsIfUnused } from "./attachments";
 import { db } from "./client";
 import { deleteObjects } from "./object-storage";
 import {
   agentDrafts,
+  agentFailures,
   agentPublications,
   agentRuns,
   apiKeys,
@@ -17,6 +18,8 @@ import {
   runFeedback,
   runTranscripts,
   schedules,
+  testCaseAttachments,
+  testCases,
 } from "./schema";
 
 export type SubjectFootprint = {
@@ -88,7 +91,12 @@ export async function forgetSubject(
   subjectId: string,
 ): Promise<Omit<SubjectFootprint, "schedules"> & { schedules: number }> {
   const { footprint, storageKeys } = await db.transaction(async (tx) => {
-    const [runBlobs, chatBlobs] = [
+    const [caseBlobs, runBlobs, chatBlobs] = [
+      await tx
+        .select({ sha256: testCaseAttachments.sha256 })
+        .from(testCaseAttachments)
+        .innerJoin(testCases, eq(testCases.id, testCaseAttachments.testCaseId))
+        .where(eq(testCases.subjectId, subjectId)),
       await tx
         .select({ sha256: runAttachments.sha256 })
         .from(runAttachments)
@@ -114,6 +122,38 @@ export async function forgetSubject(
       .delete(runTranscripts)
       .where(inArray(runTranscripts.runId, subjectRuns(subjectId)))
       .returning({ runId: runTranscripts.runId });
+    await tx.delete(testCases).where(eq(testCases.subjectId, subjectId));
+    await tx.delete(agentFailures).where(
+      and(
+        isNotNull(agentFailures.name),
+        or(
+          inArray(
+            agentFailures.id,
+            db
+              .select({ id: fixDrafts.failureId })
+              .from(fixDrafts)
+              .where(
+                and(
+                  inArray(fixDrafts.runId, subjectRuns(subjectId)),
+                  isNotNull(fixDrafts.failureId),
+                ),
+              ),
+          ),
+          inArray(
+            agentFailures.id,
+            db
+              .select({ id: runFeedback.failureId })
+              .from(runFeedback)
+              .where(
+                and(
+                  inArray(runFeedback.runId, subjectRuns(subjectId)),
+                  isNotNull(runFeedback.failureId),
+                ),
+              ),
+          ),
+        ),
+      ),
+    );
     await tx
       .delete(fixDrafts)
       .where(inArray(fixDrafts.runId, subjectRuns(subjectId)));
@@ -165,7 +205,7 @@ export async function forgetSubject(
       .set({ publishedBy: null })
       .where(sql`${agentPublications.publishedBy}::text = ${subjectId}`);
     const storageKeys = await deleteBlobsIfUnused(
-      [...runBlobs, ...chatBlobs].map((row) => row.sha256),
+      [...caseBlobs, ...runBlobs, ...chatBlobs].map((row) => row.sha256),
       tx,
     );
     return {

@@ -9,7 +9,7 @@ import {
   runTranscripts,
 } from "@agentlathe/db";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { evaluationInput } from "./evaluation-input";
+import { evaluationInput, ORIGINAL_HEADER } from "./evaluation-input";
 import { deriveStatus } from "./evaluation-verdict";
 import { askJudge, type JudgeQuestion } from "./judge";
 import { createLimiter } from "./limiter";
@@ -63,11 +63,12 @@ function uniformOutcomes(
   }));
 }
 
-async function judgeCriteria(
+export async function judgeCriteria(
   input: unknown,
   output: unknown,
   criteria: CriterionDraft[],
   judgeModel: string,
+  reference?: string,
 ): Promise<EvaluationOutcome[]> {
   const prepared = evaluationInput(input, output);
   if ("awaitingApproval" in prepared)
@@ -88,7 +89,9 @@ async function judgeCriteria(
   try {
     judged = await askJudge({
       model: judgeModel,
-      state: prepared.state,
+      state: reference
+        ? `${prepared.state}\n\n${ORIGINAL_HEADER}\n${reference}`
+        : prepared.state,
       questions,
     });
   } catch (err) {

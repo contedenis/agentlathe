@@ -2,7 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, eq, inArray, lt, notExists, type SQL, sql } from "drizzle-orm";
 import { db } from "./client";
 import { deleteObjects, objectStorage } from "./object-storage";
-import { attachmentBlobs, chatAttachments, runAttachments } from "./schema";
+import {
+  attachmentBlobs,
+  chatAttachments,
+  runAttachments,
+  testCaseAttachments,
+} from "./schema";
 
 export type AttachmentBlob = {
   sha256: string;
@@ -185,6 +190,12 @@ function unreferenced(): SQL | undefined {
         .select({ one: sql`1` })
         .from(runAttachments)
         .where(eq(runAttachments.sha256, attachmentBlobs.sha256)),
+    ),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(testCaseAttachments)
+        .where(eq(testCaseAttachments.sha256, attachmentBlobs.sha256)),
     ),
   );
 }

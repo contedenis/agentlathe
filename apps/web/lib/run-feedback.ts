@@ -84,6 +84,7 @@ export async function setChatFeedback(
         updatedAt: sql`now()`,
         reviewedAt: null,
         reviewedByUserId: null,
+        failureId: sql`case when ${runFeedback.comment} is not distinct from ${comment}::text then ${runFeedback.failureId} end`,
       },
     });
   return true;

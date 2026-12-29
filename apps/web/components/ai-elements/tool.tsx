@@ -137,7 +137,7 @@ export const ToolHeader = ({
     <div className="flex w-full items-center justify-between gap-4">
       <div className="flex min-w-0 items-center gap-2">
         <WrenchIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span className="shrink-0 text-sm font-medium">
+        <span className="min-w-0 truncate text-sm font-medium">
           {title ?? type.split("-").slice(1).join("-")}
         </span>
         <StatusBadge status={state} />

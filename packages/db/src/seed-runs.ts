@@ -28,6 +28,7 @@ import {
   tools,
   users,
 } from "./schema";
+import { type SeededRun, seedCases } from "./seed-cases";
 
 const DAYS = Number(process.env.SEED_RUN_DAYS ?? 30);
 const RUNS_PER_DAY = Number(process.env.SEED_RUNS_PER_DAY ?? 9);
@@ -461,6 +462,7 @@ export async function seedRuns() {
   const verdictValues: (typeof runEvaluations.$inferInsert)[] = [];
   const noteValues: (typeof fixDrafts.$inferInsert)[] = [];
   const feedbackValues: (typeof runFeedback.$inferInsert)[] = [];
+  const seededRuns: SeededRun[] = [];
 
   for (let dayOffset = DAYS - 1; dayOffset >= 0; dayOffset--) {
     const dayStart = now - dayOffset * DAY_MS;
@@ -547,6 +549,14 @@ export async function seedRuns() {
           flagged || ratedDown ? scenario.bad : scenario.good,
           scenario.calls,
         );
+        const messageId = `out-${output.length - 1}`;
+        seededRuns.push({
+          id: runId,
+          agentId: profile.id,
+          ask: scenario.ask,
+          messageId,
+          failed: flagged,
+        });
         transcriptValues.push({
           runId,
           input: [{ role: "user", content: scenario.ask }],
@@ -565,7 +575,7 @@ export async function seedRuns() {
         if (flagged)
           noteValues.push({
             runId,
-            messageId: `out-${output.length - 1}`,
+            messageId,
             anchor: { type: "turn" },
             category: "prompt",
             rationale: scenario.note,
@@ -624,6 +634,7 @@ export async function seedRuns() {
     if (feedbackValues.length > 0)
       await tx.insert(runFeedback).values(feedbackValues);
   });
+  await seedCases(seededRuns);
 
   console.log(
     `seed-runs: ${runValues.length} synthetic runs and ${callValues.length} calls over ${DAYS} days, across ${profiles.length} agents; ${transcriptValues.length} transcripts, ${verdictValues.length} verdicts and ${notes.length} open notes; ${feedbackValues.length} chat ratings, ${Math.min(downs.length, OPEN_FEEDBACK)} of them thumbs down waiting for review.`,

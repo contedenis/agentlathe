@@ -55,6 +55,17 @@ CREATE TABLE "agent_drafts" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "agent_failures" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"agent_id" uuid NOT NULL,
+	"criterion_id" uuid,
+	"name" text,
+	"fixed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "agent_failures_criterion_id_unique" UNIQUE("criterion_id"),
+	CONSTRAINT "agent_failures_name_check" CHECK (num_nonnulls("agent_failures"."criterion_id", "agent_failures"."name") = 1)
+);
+--> statement-breakpoint
 CREATE TABLE "agent_knowledge" (
 	"agent_id" uuid NOT NULL,
 	"collection_id" uuid NOT NULL,
@@ -252,6 +263,7 @@ CREATE TABLE "fix_drafts" (
 	"rationale" text NOT NULL,
 	"proposed_value" text,
 	"status" text DEFAULT 'open' NOT NULL,
+	"failure_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "fix_drafts_category_check" CHECK ("fix_drafts"."category" in ('prompt','tool_definition','tool_policy','missing_tool','model','other')),
 	CONSTRAINT "fix_drafts_status_check" CHECK ("fix_drafts"."status" in ('open','dismissed','applied'))
@@ -311,6 +323,13 @@ CREATE TABLE "mcp_servers" (
 	"is_active" boolean DEFAULT true NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "mcp_tool_marks" (
+	"server_id" uuid NOT NULL,
+	"tool_name" text NOT NULL,
+	"read_only" boolean NOT NULL,
+	CONSTRAINT "mcp_tool_marks_server_id_tool_name_pk" PRIMARY KEY("server_id","tool_name")
 );
 --> statement-breakpoint
 CREATE TABLE "memory_compactions" (
@@ -436,6 +455,7 @@ CREATE TABLE "run_feedback" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"reviewed_at" timestamp with time zone,
 	"reviewed_by_user_id" uuid,
+	"failure_id" uuid,
 	CONSTRAINT "run_feedback_rating_check" CHECK ("run_feedback"."rating" in ('up','down'))
 );
 --> statement-breakpoint
@@ -527,6 +547,65 @@ CREATE TABLE "skills" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "test_case_attachments" (
+	"test_case_id" uuid NOT NULL,
+	"sha256" text NOT NULL,
+	CONSTRAINT "test_case_attachments_test_case_id_sha256_pk" PRIMARY KEY("test_case_id","sha256")
+);
+--> statement-breakpoint
+CREATE TABLE "test_cases" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"agent_id" uuid NOT NULL,
+	"source_run_id" uuid,
+	"failure_id" uuid,
+	"subject_id" text,
+	"kind" text NOT NULL,
+	"question" text,
+	"pass_description" text,
+	"fail_description" text,
+	"applies_when" text,
+	"fail_below" real,
+	"pass_above" real,
+	"message" text NOT NULL,
+	"input" jsonb NOT NULL,
+	"output" jsonb NOT NULL,
+	"memory" jsonb NOT NULL,
+	"saved_calls" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "test_cases_kind_check" CHECK ("test_cases"."kind" in ('failure','good')),
+	CONSTRAINT "test_cases_question_check" CHECK (("test_cases"."kind" = 'good') = ("test_cases"."question" is null))
+);
+--> statement-breakpoint
+CREATE TABLE "test_results" (
+	"test_case_id" uuid NOT NULL,
+	"agent_version_id" uuid NOT NULL,
+	"status" text NOT NULL,
+	"p_pass" real,
+	"reviewed_verdict" text,
+	"output" jsonb NOT NULL,
+	"calls" jsonb NOT NULL,
+	"error" text,
+	"duration_ms" integer NOT NULL,
+	"input_tokens" integer,
+	"output_tokens" integer,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "test_results_test_case_id_agent_version_id_pk" PRIMARY KEY("test_case_id","agent_version_id"),
+	CONSTRAINT "test_results_status_check" CHECK ("test_results"."status" in ('pass','fail','needs_review','unchecked','error')),
+	CONSTRAINT "test_results_reviewed_verdict_check" CHECK ("test_results"."reviewed_verdict" in ('pass','fail'))
+);
+--> statement-breakpoint
+CREATE TABLE "test_runs" (
+	"agent_id" uuid PRIMARY KEY NOT NULL,
+	"claim_id" uuid,
+	"published_version_id" uuid NOT NULL,
+	"draft_version_id" uuid,
+	"total" integer NOT NULL,
+	"done" integer DEFAULT 0 NOT NULL,
+	"started_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"heartbeat_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"finished_at" timestamp with time zone
+);
+--> statement-breakpoint
 CREATE TABLE "tools" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"name" text NOT NULL,
@@ -534,6 +613,7 @@ CREATE TABLE "tools" (
 	"endpoint" text NOT NULL,
 	"input_schema" jsonb NOT NULL,
 	"needs_approval" boolean DEFAULT false NOT NULL,
+	"read_only" boolean,
 	"is_active" boolean DEFAULT true NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -582,6 +662,8 @@ ALTER TABLE "agent_criteria" ADD CONSTRAINT "agent_criteria_agent_id_agents_id_f
 ALTER TABLE "agent_criteria" ADD CONSTRAINT "agent_criteria_source_fix_draft_id_fix_drafts_id_fk" FOREIGN KEY ("source_fix_draft_id") REFERENCES "public"."fix_drafts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_drafts" ADD CONSTRAINT "agent_drafts_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_drafts" ADD CONSTRAINT "agent_drafts_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_failures" ADD CONSTRAINT "agent_failures_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_failures" ADD CONSTRAINT "agent_failures_criterion_id_agent_criteria_id_fk" FOREIGN KEY ("criterion_id") REFERENCES "public"."agent_criteria"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_knowledge" ADD CONSTRAINT "agent_knowledge_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_knowledge" ADD CONSTRAINT "agent_knowledge_collection_id_knowledge_collections_id_fk" FOREIGN KEY ("collection_id") REFERENCES "public"."knowledge_collections"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_mcp_tools" ADD CONSTRAINT "agent_mcp_tools_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -615,9 +697,11 @@ ALTER TABLE "chats" ADD CONSTRAINT "chats_user_id_users_id_fk" FOREIGN KEY ("use
 ALTER TABLE "chats" ADD CONSTRAINT "chats_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "chats" ADD CONSTRAINT "chats_folder_id_chat_folders_id_fk" FOREIGN KEY ("folder_id") REFERENCES "public"."chat_folders"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "fix_drafts" ADD CONSTRAINT "fix_drafts_run_id_agent_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."agent_runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "fix_drafts" ADD CONSTRAINT "fix_drafts_failure_id_agent_failures_id_fk" FOREIGN KEY ("failure_id") REFERENCES "public"."agent_failures"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "knowledge_chunks" ADD CONSTRAINT "knowledge_chunks_document_id_knowledge_documents_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."knowledge_documents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "knowledge_documents" ADD CONSTRAINT "knowledge_documents_collection_id_knowledge_collections_id_fk" FOREIGN KEY ("collection_id") REFERENCES "public"."knowledge_collections"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "knowledge_files" ADD CONSTRAINT "knowledge_files_document_id_knowledge_documents_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."knowledge_documents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "mcp_tool_marks" ADD CONSTRAINT "mcp_tool_marks_server_id_mcp_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."mcp_servers"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "memory_compactions" ADD CONSTRAINT "memory_compactions_partition_fk" FOREIGN KEY ("store_id","partition_key") REFERENCES "public"."memory_partitions"("store_id","partition_key") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "memory_entries" ADD CONSTRAINT "memory_entries_partition_fk" FOREIGN KEY ("store_id","partition_key") REFERENCES "public"."memory_partitions"("store_id","partition_key") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "memory_entry_versions" ADD CONSTRAINT "memory_entry_versions_entry_id_memory_entries_id_fk" FOREIGN KEY ("entry_id") REFERENCES "public"."memory_entries"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -634,16 +718,27 @@ ALTER TABLE "run_evaluations" ADD CONSTRAINT "run_evaluations_criterion_id_agent
 ALTER TABLE "run_feedback" ADD CONSTRAINT "run_feedback_run_id_agent_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."agent_runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "run_feedback" ADD CONSTRAINT "run_feedback_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "run_feedback" ADD CONSTRAINT "run_feedback_reviewed_by_user_id_users_id_fk" FOREIGN KEY ("reviewed_by_user_id") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "run_feedback" ADD CONSTRAINT "run_feedback_failure_id_agent_failures_id_fk" FOREIGN KEY ("failure_id") REFERENCES "public"."agent_failures"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "run_transcripts" ADD CONSTRAINT "run_transcripts_run_id_agent_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."agent_runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "schedule_occurrences" ADD CONSTRAINT "schedule_occurrences_schedule_id_schedules_id_fk" FOREIGN KEY ("schedule_id") REFERENCES "public"."schedules"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "schedule_occurrences" ADD CONSTRAINT "schedule_occurrences_run_id_agent_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."agent_runs"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "schedules" ADD CONSTRAINT "schedules_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "sessions" ADD CONSTRAINT "sessions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "test_case_attachments" ADD CONSTRAINT "test_case_attachments_test_case_id_test_cases_id_fk" FOREIGN KEY ("test_case_id") REFERENCES "public"."test_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "test_case_attachments" ADD CONSTRAINT "test_case_attachments_sha256_attachment_blobs_sha256_fk" FOREIGN KEY ("sha256") REFERENCES "public"."attachment_blobs"("sha256") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "test_cases" ADD CONSTRAINT "test_cases_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "test_cases" ADD CONSTRAINT "test_cases_source_run_id_agent_runs_id_fk" FOREIGN KEY ("source_run_id") REFERENCES "public"."agent_runs"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "test_results" ADD CONSTRAINT "test_results_test_case_id_test_cases_id_fk" FOREIGN KEY ("test_case_id") REFERENCES "public"."test_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "test_results" ADD CONSTRAINT "test_results_agent_version_id_agent_versions_id_fk" FOREIGN KEY ("agent_version_id") REFERENCES "public"."agent_versions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "test_runs" ADD CONSTRAINT "test_runs_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "test_runs" ADD CONSTRAINT "test_runs_published_version_id_agent_versions_id_fk" FOREIGN KEY ("published_version_id") REFERENCES "public"."agent_versions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "test_runs" ADD CONSTRAINT "test_runs_draft_version_id_agent_versions_id_fk" FOREIGN KEY ("draft_version_id") REFERENCES "public"."agent_versions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "user_group_members" ADD CONSTRAINT "user_group_members_group_id_user_groups_id_fk" FOREIGN KEY ("group_id") REFERENCES "public"."user_groups"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "user_group_members" ADD CONSTRAINT "user_group_members_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "accounts_user_id_idx" ON "accounts" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "agent_chat_groups_group_id_idx" ON "agent_chat_groups" USING btree ("group_id");--> statement-breakpoint
 CREATE INDEX "agent_criteria_agent_id_idx" ON "agent_criteria" USING btree ("agent_id");--> statement-breakpoint
+CREATE INDEX "agent_failures_agent_id_idx" ON "agent_failures" USING btree ("agent_id");--> statement-breakpoint
 CREATE INDEX "agent_knowledge_collection_id_idx" ON "agent_knowledge" USING btree ("collection_id");--> statement-breakpoint
 CREATE INDEX "agent_mcp_tools_server_id_idx" ON "agent_mcp_tools" USING btree ("server_id");--> statement-breakpoint
 CREATE INDEX "agent_publications_agent_id_created_at_idx" ON "agent_publications" USING btree ("agent_id","created_at");--> statement-breakpoint
@@ -674,6 +769,7 @@ CREATE INDEX "chats_user_id_updated_at_idx" ON "chats" USING btree ("user_id","u
 CREATE INDEX "chats_agent_id_idx" ON "chats" USING btree ("agent_id");--> statement-breakpoint
 CREATE INDEX "chats_folder_id_idx" ON "chats" USING btree ("folder_id");--> statement-breakpoint
 CREATE INDEX "fix_drafts_run_id_idx" ON "fix_drafts" USING btree ("run_id");--> statement-breakpoint
+CREATE INDEX "fix_drafts_failure_id_idx" ON "fix_drafts" USING btree ("failure_id");--> statement-breakpoint
 CREATE INDEX "fix_drafts_status_idx" ON "fix_drafts" USING btree ("status");--> statement-breakpoint
 CREATE INDEX "knowledge_documents_collection_id_idx" ON "knowledge_documents" USING btree ("collection_id");--> statement-breakpoint
 CREATE INDEX "knowledge_documents_waiting_idx" ON "knowledge_documents" USING btree ("created_at") WHERE "knowledge_documents"."status" in ('pending','processing');--> statement-breakpoint
@@ -683,10 +779,17 @@ CREATE INDEX "memory_proposals_run_id_idx" ON "memory_proposals" USING btree ("r
 CREATE INDEX "run_attachments_sha256_idx" ON "run_attachments" USING btree ("sha256");--> statement-breakpoint
 CREATE INDEX "run_evaluations_criterion_id_idx" ON "run_evaluations" USING btree ("criterion_id");--> statement-breakpoint
 CREATE INDEX "run_feedback_user_id_idx" ON "run_feedback" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "run_feedback_failure_id_idx" ON "run_feedback" USING btree ("failure_id");--> statement-breakpoint
 CREATE INDEX "run_transcripts_created_at_idx" ON "run_transcripts" USING btree ("created_at");--> statement-breakpoint
 CREATE INDEX "schedule_occurrences_run_id_idx" ON "schedule_occurrences" USING btree ("run_id");--> statement-breakpoint
 CREATE INDEX "schedules_agent_id_idx" ON "schedules" USING btree ("agent_id");--> statement-breakpoint
 CREATE INDEX "schedules_next_run_at_idx" ON "schedules" USING btree ("next_run_at") WHERE "schedules"."is_active";--> statement-breakpoint
 CREATE INDEX "sessions_user_id_idx" ON "sessions" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "test_case_attachments_sha256_idx" ON "test_case_attachments" USING btree ("sha256");--> statement-breakpoint
+CREATE INDEX "test_cases_agent_id_idx" ON "test_cases" USING btree ("agent_id");--> statement-breakpoint
+CREATE INDEX "test_cases_subject_id_idx" ON "test_cases" USING btree ("subject_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "test_cases_source_run_id_failure_id_idx" ON "test_cases" USING btree ("source_run_id","failure_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "test_cases_good_source_run_id_idx" ON "test_cases" USING btree ("source_run_id") WHERE "test_cases"."failure_id" is null;--> statement-breakpoint
+CREATE INDEX "test_results_agent_version_id_idx" ON "test_results" USING btree ("agent_version_id");--> statement-breakpoint
 CREATE INDEX "user_group_members_user_id_idx" ON "user_group_members" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "verifications_identifier_idx" ON "verifications" USING btree ("identifier");

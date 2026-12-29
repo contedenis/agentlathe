@@ -8,6 +8,8 @@ export type EvaluationInput = { state: string } | { awaitingApproval: true };
 export const EARLIER_HEADER =
   "=== EARLIER CONVERSATION (context only, already evaluated) ===";
 export const THIS_RUN_HEADER = "=== THIS RUN (evaluate this) ===";
+export const ORIGINAL_HEADER =
+  "=== ORIGINAL ANSWER (reference, not part of this run) ===";
 const EARLIER_OMITTED = "…[earlier messages omitted]";
 const EARLIER_CAP = 6000;
 const TOOL_TEXT_CAP = 2000;

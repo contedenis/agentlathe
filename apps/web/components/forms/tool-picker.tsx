@@ -1,18 +1,21 @@
 "use client";
 
-import { ShieldCheckIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { EyeIcon, ShieldCheckIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { toast } from "sonner";
 import { FieldHint } from "@/components/metric-hint";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { apiRequest } from "@/lib/mutate";
 import { useListFilter } from "@/lib/use-list-filter";
 import {
   MCP_TOOL_FILTER_THRESHOLD,
   useMcpToolDiscovery,
 } from "@/lib/use-mcp-tool-discovery";
+import { cn } from "@/lib/utils";
 
 function SectionLabel({
   label,
@@ -30,6 +33,7 @@ function SectionLabel({
 }
 
 type CatalogItem = { id: string; name: string };
+type McpServerItem = CatalogItem & { readOnlyTools: string[] };
 export type McpToolSelection = {
   serverId: string;
   toolName: string;
@@ -39,7 +43,7 @@ export type McpToolSelection = {
 export type ToolPickerCatalogs = {
   skills: CatalogItem[];
   tools: CatalogItem[];
-  mcpServers: CatalogItem[];
+  mcpServers: McpServerItem[];
   subAgentCandidates: CatalogItem[];
 };
 
@@ -89,7 +93,7 @@ function McpServerSection({
   mcpTools,
   onMcpToolsChange,
 }: {
-  server: CatalogItem;
+  server: McpServerItem;
   mcpTools: McpToolSelection[];
   onMcpToolsChange: (tools: McpToolSelection[]) => void;
 }) {
@@ -100,6 +104,41 @@ function McpServerSection({
     (tool) => tool.name,
   );
   const selectedForServer = mcpTools.filter((t) => t.serverId === server.id);
+  const [readOnlyTools, setReadOnlyTools] = useState(server.readOnlyTools);
+  const [loadedMarks, setLoadedMarks] = useState(server.readOnlyTools);
+  if (loadedMarks !== server.readOnlyTools) {
+    setLoadedMarks(server.readOnlyTools);
+    setReadOnlyTools(server.readOnlyTools);
+  }
+  const [marking, setMarking] = useState(false);
+  const saidToRead = tools
+    .filter(
+      (tool) =>
+        tool.annotations?.readOnlyHint === true &&
+        isMcpToolSelected(tool.name) &&
+        !readOnlyTools.includes(tool.name),
+    )
+    .map((tool) => tool.name);
+
+  async function markReadOnly(toolNames: string[], readOnly: boolean) {
+    setMarking(true);
+    try {
+      await apiRequest("/api/mcp-tool-marks", {
+        method: "PUT",
+        body: JSON.stringify({ serverId: server.id, toolNames, readOnly }),
+      });
+      setReadOnlyTools((current) => [
+        ...current.filter((name) => !toolNames.includes(name)),
+        ...(readOnly ? toolNames : []),
+      ]);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not mark the tool.",
+      );
+    } finally {
+      setMarking(false);
+    }
+  }
 
   function isMcpToolSelected(toolName: string) {
     return mcpTools.some(
@@ -216,6 +255,32 @@ function McpServerSection({
                 </button>
                 <button
                   type="button"
+                  disabled={marking}
+                  aria-pressed={readOnlyTools.includes(selection.toolName)}
+                  aria-label={`${selection.toolName} only reads`}
+                  title={
+                    readOnlyTools.includes(selection.toolName)
+                      ? "Only reads: test cases can call it for real — click if it changes something"
+                      : "Not marked as only reading: test cases simulate it — click if it changes nothing"
+                  }
+                  onClick={() =>
+                    markReadOnly(
+                      [selection.toolName],
+                      !readOnlyTools.includes(selection.toolName),
+                    )
+                  }
+                >
+                  <EyeIcon
+                    aria-hidden
+                    className={cn(
+                      "size-3",
+                      !readOnlyTools.includes(selection.toolName) &&
+                        "opacity-35",
+                    )}
+                  />
+                </button>
+                <button
+                  type="button"
                   aria-label={`Remove ${selection.toolName}`}
                   onClick={() => toggleMcpTool(selection.toolName)}
                 >
@@ -226,8 +291,23 @@ function McpServerSection({
           </div>
           <p className="text-xs text-muted-foreground">
             Click the shield to require approval before a tool runs. Highlighted
-            tools ask first.
+            tools ask first. Click the eye if a tool only reads, so test cases
+            can call it: that is saved at once, for every agent.
           </p>
+          {saidToRead.length > 0 && (
+            <p className="flex flex-wrap items-center gap-2 text-xs">
+              The server says these only read: {saidToRead.join(", ")}.
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={marking}
+                onClick={() => markReadOnly(saidToRead, true)}
+              >
+                Mark them
+              </Button>
+            </p>
+          )}
         </div>
       )}
     </div>

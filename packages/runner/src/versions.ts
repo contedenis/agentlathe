@@ -226,13 +226,19 @@ async function loadConfig(
   };
 }
 
+const currentVersion = (agentId: string, row?: AgentRow) =>
+  computeAgentVersion(agentId, (id) =>
+    loadConfig(id, id === agentId ? row : undefined),
+  );
+
+export const agentVersionHash = async (agentId: string, row?: AgentRow) =>
+  (await currentVersion(agentId, row)).hash;
+
 export async function resolveAgentVersion(
   agentId: string,
   row?: AgentRow,
 ): Promise<string> {
-  const { snapshot, hash } = await computeAgentVersion(agentId, (id) =>
-    loadConfig(id, id === agentId ? row : undefined),
-  );
+  const { snapshot, hash } = await currentVersion(agentId, row);
 
   const [inserted] = await db
     .insert(agentVersions)

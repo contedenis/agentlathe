@@ -52,7 +52,8 @@ import {
 } from "./recording";
 import { type Replay, replayTools } from "./replay";
 import { runScript } from "./sandbox";
-import { buildTools, type ToolKind } from "./tools";
+import { type TestCalls, testTools } from "./test-calls";
+import { buildTools, type ToolKind, toolMark } from "./tools";
 
 const BUILTIN_KINDS: Record<(typeof RESERVED_TOOL_NAMES)[number], ToolKind> = {
   load_skill: "skill",
@@ -156,6 +157,7 @@ type RuntimeOptions = {
   stopWhen?: StopCondition<ToolSet>;
   run?: RunContext;
   replay?: Replay;
+  testing?: TestCalls;
   allowSystemInMessages?: boolean;
 };
 
@@ -171,6 +173,7 @@ export async function buildAgentRuntime(
       subAgentBudget: { remaining: MAX_SUB_AGENT_CALLS },
       run: options?.run ?? NO_RUN_CONTEXT,
       memoryDrafts: new Map(),
+      testing: options?.testing,
     },
     options,
   );
@@ -271,6 +274,9 @@ async function assembleRuntime(
   const replayed =
     options?.replay && replayTools(options.replay, toolset, toolKinds);
   const buildApproval = replayed?.buildApproval ?? options?.buildApproval;
+  const tested =
+    ctx.testing &&
+    testTools(ctx.testing, toolset, toolKinds, toolMark, ctx.depth > 0);
 
   try {
     const runtime = new ToolLoopAgent({
@@ -282,7 +288,7 @@ async function assembleRuntime(
         knowledge,
         scriptTools,
       ),
-      tools: replayed?.tools ?? toolset,
+      tools: replayed?.tools ?? tested ?? toolset,
       stopWhen: options?.stopWhen ?? stepCountIs(agent.maxSteps ?? 20),
       toolApproval: buildApproval?.(approvalToolNames),
       allowSystemInMessages:

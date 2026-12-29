@@ -11,6 +11,7 @@ import {
   knowledgeCollections,
   type MemoryScope,
   mcpServers,
+  mcpToolMarks,
   memoryStores,
   skills,
 } from "@agentlathe/db";
@@ -42,6 +43,7 @@ export type McpServerGroup = {
   authConfig: unknown;
   toolNames: string[];
   approvalToolNames: string[];
+  readOnlyMarks?: Record<string, boolean>;
 };
 
 export async function loadActiveAgent(
@@ -220,6 +222,18 @@ export async function loadMcpServers(
           ),
         );
 
+  const marks =
+    rows.length === 0
+      ? []
+      : await db
+          .select()
+          .from(mcpToolMarks)
+          .where(
+            inArray(mcpToolMarks.serverId, [
+              ...new Set(rows.map((row) => row.id)),
+            ]),
+          );
+
   const byServer = new Map<string, McpServerGroup>();
   for (const row of rows) {
     let group = byServer.get(row.id);
@@ -231,6 +245,11 @@ export async function loadMcpServers(
         authConfig: row.authConfig,
         toolNames: [],
         approvalToolNames: [],
+        readOnlyMarks: Object.fromEntries(
+          marks
+            .filter((mark) => mark.serverId === row.id)
+            .map((mark) => [mark.toolName, mark.readOnly]),
+        ),
       };
       byServer.set(row.id, group);
     }

@@ -82,6 +82,21 @@ export async function loadMemory(
   if (!store) return { stores: [], seen: [], warnings: [] };
   const { id: storeId, expectedKey, ...rest } = store;
 
+  if (run.memoryCopy) {
+    const copy = run.memoryCopy.find((item) => item.storeId === storeId);
+    if (!copy) return { stores: [], seen: [], warnings: [] };
+    const { partitionKey, revision } = copy;
+    const entries = copy.entries.map((entry) => ({
+      ...entry,
+      updatedAt: new Date(entry.updatedAt),
+    }));
+    return {
+      stores: [{ storeId, ...rest, partitionKey, revision, entries }],
+      seen: [],
+      warnings: [],
+    };
+  }
+
   if (run.memorySeen) {
     const seen = run.memorySeen.find((item) => item.storeId === storeId);
     if (!seen) return { stores: [], seen: [], warnings: [] };

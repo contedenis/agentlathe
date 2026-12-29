@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentTabs } from "@/components/agent-tabs";
 import type { AgentDraft, DraftState } from "@/lib/agent-drafts";
 import { EMPTY_MEMORY_CONFIG } from "@/lib/memory-settings";
+import type { DraftTests } from "@/lib/test-outcomes";
 import { AgentEditor } from "./agent-editor";
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -73,7 +74,11 @@ function answer(text: string): Response {
   );
 }
 
-function renderEditor(state: DraftState, responses: Response[] = []) {
+function renderEditor(
+  state: DraftState,
+  responses: Response[] = [],
+  tests: DraftTests = { cases: [], run: null },
+) {
   const fetchMock = vi.fn();
   for (const response of responses) fetchMock.mockResolvedValueOnce(response);
   vi.stubGlobal("fetch", fetchMock);
@@ -93,6 +98,7 @@ function renderEditor(state: DraftState, responses: Response[] = []) {
           chat: { access: "none", groupIds: [] },
         }}
         state={state}
+        tests={tests}
         names={{ s1: "Tone" }}
         catalogs={{
           skills: [{ id: "s1", name: "Tone" }],
@@ -199,6 +205,28 @@ describe("AgentEditor", () => {
     expect(await screen.findByText("Published.")).toBeInTheDocument();
     expect(callOf(fetchMock, 0).body).not.toHaveProperty("draftRevision");
     expect(screen.getByLabelText("System prompt")).toHaveValue("New.");
+  });
+
+  it("warns that the test cases have not run with the draft, and still publishes", async () => {
+    const user = userEvent.setup();
+    renderEditor({ published, draft: draftOf({ maxSteps: 9 }) }, [], {
+      cases: [{ kind: "good", published: null, draft: null }],
+      run: null,
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Review and publish" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Publish 1 change to Support?",
+    });
+    expect(
+      within(dialog).getByText(
+        "The test cases have not run with these changes.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Publish" }),
+    ).toBeEnabled();
   });
 
   it("names a removed approval before it publishes", async () => {

@@ -4,7 +4,7 @@ Running agentlathe outside the Docker quickstart, and what to get right before i
 
 ## Running without Docker
 
-You supply the Postgres. **Give agentlathe a database of its own** — it cannot share one. The migrations create 47 tables in `public`, and ten of the names are generic enough to collide with something you already have: `agents`, `tools`, `skills`, `settings`, `schedules`, `mcp_servers`, `users`, `sessions`, `accounts`, `chats`. Pointed at a database that already uses one of those, the migration aborts on the first collision and prints the `CREATE TABLE` it could not run, without saying that the name was already taken.
+You supply the Postgres. **Give agentlathe a database of its own** — it cannot share one. The migrations create 53 tables in `public`, and ten of the names are generic enough to collide with something you already have: `agents`, `tools`, `skills`, `settings`, `schedules`, `mcp_servers`, `users`, `sessions`, `accounts`, `chats`. Pointed at a database that already uses one of those, the migration aborts on the first collision and prints the `CREATE TABLE` it could not run, without saying that the name was already taken.
 
 Its own schema is not a way around this: a `DATABASE_URL` carrying `?options=-c%20search_path%3D...` does set the search path, but the generated foreign keys are qualified as `"public"."agents"`, so the run dies on the first constraint instead.
 

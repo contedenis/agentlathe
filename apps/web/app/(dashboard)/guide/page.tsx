@@ -513,6 +513,11 @@ export default function GuidePage() {
             and the failed verdicts and proposes a change.
           </li>
           <li>
+            <B>Failures that repeat</B>, in the same <B>Evaluation</B> tab,
+            shows what goes wrong in the most runs. <B>Group them</B> joins the
+            notes and thumbs down about the same failure.
+          </li>
+          <li>
             <B>Try with draft</B>, on a run whose agent has a draft, repeats its
             last message with it and shows both answers side by side, before you
             publish.

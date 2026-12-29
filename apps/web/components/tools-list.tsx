@@ -23,6 +23,11 @@ export function ToolsList({ tools }: { tools: ToolRow[] }) {
           header: "Approval",
           cell: (tool) => (tool.needsApproval ? "Yes" : "No"),
         },
+        {
+          header: "Only reads",
+          cell: (tool) =>
+            tool.readOnly === null ? "—" : tool.readOnly ? "Yes" : "No",
+        },
       ]}
       searchPlaceholder="Search by name…"
       emptyTitle="No tools yet"

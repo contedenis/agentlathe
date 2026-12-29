@@ -5,7 +5,11 @@ import { apiRequest } from "@/lib/mutate";
 
 export const MCP_TOOL_FILTER_THRESHOLD = 6;
 
-export type DiscoveredTool = { name: string; description?: string };
+export type DiscoveredTool = {
+  name: string;
+  description?: string;
+  annotations?: { readOnlyHint?: boolean };
+};
 
 export type McpToolDiscoveryState =
   | { status: "idle" }

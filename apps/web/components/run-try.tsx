@@ -13,16 +13,17 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ThinkingIndicator } from "@/components/ai-elements/message";
-import { Reasoning } from "@/components/ai-elements/reasoning";
-import { Response } from "@/components/ai-elements/response";
-import { AttachmentView } from "@/components/chat/chat-attachments";
+import {
+  Answer,
+  isPending,
+  type AnswerMessagePart as Part,
+} from "@/components/answer";
 import { VerdictBadge } from "@/components/evaluation-panel";
-import { ToolCallDisplay, toolNameOf } from "@/components/tool-call-display";
+import { toolNameOf } from "@/components/tool-call-display";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { apiRequest, throwIfFailed } from "@/lib/mutate";
 import type { RunEvaluationView } from "@/lib/queries";
-import { settleDenial } from "@/lib/transcript";
 
 type Outcome = {
   answer: UIMessage[];
@@ -32,58 +33,9 @@ type Outcome = {
   evaluations: RunEvaluationView[];
 };
 
-type Part = UIMessage["parts"][number];
-
 function runIdOf(message: UIMessage | undefined): string | undefined {
   const part = message?.parts.findLast((item) => item.type === "data-run");
   return (part as { data?: { runId?: string } } | undefined)?.data?.runId;
-}
-
-function isPending(part: Part) {
-  return isToolUIPart(part) && part.state === "approval-requested";
-}
-
-function AnswerPart({ part, note }: { part: Part; note?: string }) {
-  if (part.type === "text") return <Response>{part.text}</Response>;
-  if (part.type === "reasoning")
-    return (
-      <Reasoning text={part.text} streaming={part.state === "streaming"} />
-    );
-  if (part.type === "file")
-    return (
-      <AttachmentView
-        url={part.url}
-        filename={part.filename}
-        mediaType={part.mediaType}
-      />
-    );
-  if (!isToolUIPart(part) || isPending(part)) return null;
-  return (
-    <div className="flex flex-col gap-1">
-      <ToolCallDisplay part={part} />
-      {note && <p className="-mt-3 text-xs text-muted-foreground">{note}</p>}
-    </div>
-  );
-}
-
-function Answer({
-  messages,
-  noteFor,
-}: {
-  messages: UIMessage[];
-  noteFor?: (part: Part) => string | undefined;
-}) {
-  return messages.flatMap((message) =>
-    message.parts
-      .map(settleDenial)
-      .map((part, index) => (
-        <AnswerPart
-          key={isToolUIPart(part) ? part.toolCallId : `${message.id}-${index}`}
-          part={part}
-          note={noteFor?.(part)}
-        />
-      )),
-  );
 }
 
 function Column({

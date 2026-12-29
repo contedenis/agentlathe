@@ -40,7 +40,7 @@ describe("ToolForm", () => {
       screen.getByLabelText("Endpoint"),
       "https://example.com/api/tool",
     );
-    await user.click(screen.getByRole("switch"));
+    await user.click(screen.getByRole("switch", { name: "Requires approval" }));
     await user.click(screen.getByRole("button", { name: "Create" }));
 
     expect(apiRequest).toHaveBeenCalledWith("/api/tools", {
@@ -51,9 +51,37 @@ describe("ToolForm", () => {
         endpoint: "https://example.com/api/tool",
         inputSchema: { type: "object", properties: {} },
         needsApproval: true,
+        readOnly: null,
       }),
     });
     expect(onSuccess).toHaveBeenCalled();
+  });
+
+  it.each([
+    [null, true],
+    [true, false],
+  ])("saves a tool marked %s as %s after the switch", async (marked, saved) => {
+    const user = userEvent.setup();
+    vi.mocked(apiRequest).mockResolvedValue(undefined);
+    render(
+      <ToolForm
+        initial={{
+          id: "t1",
+          name: "My Tool",
+          description: "Does a thing",
+          endpoint: "https://example.com/api/tool",
+          inputSchema: { type: "object" },
+          needsApproval: false,
+          readOnly: marked,
+        }}
+        onSuccess={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("switch", { name: "Only reads" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const [, init] = vi.mocked(apiRequest).mock.calls[0];
+    expect(JSON.parse(String(init?.body)).readOnly).toBe(saved);
   });
 
   it("shows an inline error and sends no request when the input schema is invalid", async () => {

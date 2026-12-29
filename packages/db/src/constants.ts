@@ -42,6 +42,18 @@ export const RUN_FEEDBACK_RATINGS = ["up", "down"] as const;
 export type RunFeedbackRating = (typeof RUN_FEEDBACK_RATINGS)[number];
 export const RUN_FEEDBACK_COMMENT_MAX_LENGTH = 2000;
 
+export const TEST_CASE_KINDS = ["failure", "good"] as const;
+export type TestCaseKind = (typeof TEST_CASE_KINDS)[number];
+
+export const TEST_RESULT_STATUSES = [
+  "pass",
+  "fail",
+  "needs_review",
+  "unchecked",
+  "error",
+] as const;
+export type TestResultStatus = (typeof TEST_RESULT_STATUSES)[number];
+
 export const RUN_EVALUATION_STATUSES = [
   "pass",
   "fail",

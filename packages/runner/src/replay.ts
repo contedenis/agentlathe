@@ -13,7 +13,7 @@ export type RecordedCall = Omit<Call, "toolCallId"> & {
 
 export type Replay = { recorded: RecordedCall[]; made: Call[] };
 
-const OUTSIDE_KINDS = new Set<ToolKind | undefined>([
+export const OUTSIDE_KINDS = new Set<ToolKind | undefined>([
   "tool",
   "mcp",
   "sub_agent",
@@ -33,19 +33,15 @@ export function callKey({ toolName, input }: Omit<Call, "toolCallId">): string {
   return `${toolName} ${JSON.stringify(sortKeys(input))}`;
 }
 
-export function replayTools(
-  replay: Replay,
-  tools: ToolSet,
-  toolKinds: Map<string, ToolKind>,
-): { tools: ToolSet; buildApproval: ApprovalStrategy } {
+export function takeRecorded(calls: RecordedCall[]) {
   const recorded = new Map<string, RecordedCall["result"][]>();
-  for (const call of replay.recorded) {
+  for (const call of calls) {
     const key = callKey(call);
     recorded.set(key, [...(recorded.get(key) ?? []), call.result]);
   }
 
   const taken = new Map<string, RecordedCall["result"] | undefined>();
-  const resultFor = (call: Call) => {
+  return (call: Call) => {
     const key = callKey(call);
     const id = `${call.toolCallId} ${key}`;
     if (taken.has(id)) return taken.get(id);
@@ -55,39 +51,60 @@ export function replayTools(
     taken.set(id, result);
     return result;
   };
+}
+
+export function recordedOutput(
+  result: Exclude<RecordedCall["result"], { type: "denied" }>,
+  kind: ToolKind | undefined,
+): unknown {
+  if (result.type === "error")
+    throw new Error(result.message.replace(/^Error: /, ""));
+  return kind === "mcp" && Array.isArray(result.output)
+    ? { content: result.output }
+    : result.output;
+}
+
+export function acceptsText({ toModelOutput }: ToolSet[string]) {
+  return (
+    toModelOutput && {
+      toModelOutput: (
+        options: Parameters<typeof toModelOutput>[0],
+      ): ReturnType<typeof toModelOutput> =>
+        typeof options.output === "string"
+          ? { type: "text", value: options.output }
+          : toModelOutput(options),
+    }
+  );
+}
+
+export function replayTools(
+  replay: Replay,
+  tools: ToolSet,
+  toolKinds: Map<string, ToolKind>,
+): { tools: ToolSet; buildApproval: ApprovalStrategy } {
+  const resultFor = takeRecorded(replay.recorded);
   for (const call of replay.made) resultFor(call);
 
   const isOutside = (toolName: string) =>
     OUTSIDE_KINDS.has(toolKinds.get(toolName));
 
   const replayed = Object.entries(tools).map(([toolName, tool]) => {
-    const { execute, toModelOutput } = tool;
+    const { execute } = tool;
     if (!execute || !isOutside(toolName)) return [toolName, tool];
     return [
       toolName,
       {
         ...tool,
-        ...(toModelOutput && {
-          toModelOutput: (
-            options: Parameters<typeof toModelOutput>[0],
-          ): ReturnType<typeof toModelOutput> =>
-            typeof options.output === "string"
-              ? { type: "text", value: options.output }
-              : toModelOutput(options),
-        }),
+        ...acceptsText(tool),
         execute: async (
           input: unknown,
           options: Parameters<typeof execute>[1],
         ) => {
           const { toolCallId } = options;
           const result = resultFor({ toolCallId, toolName, input });
-          if (result?.type === "error")
-            throw new Error(result.message.replace(/^Error: /, ""));
-          if (result?.type !== "output") return execute(input, options);
-          return toolKinds.get(toolName) === "mcp" &&
-            Array.isArray(result.output)
-            ? { content: result.output }
-            : result.output;
+          return result && result.type !== "denied"
+            ? recordedOutput(result, toolKinds.get(toolName))
+            : execute(input, options);
         },
       },
     ];

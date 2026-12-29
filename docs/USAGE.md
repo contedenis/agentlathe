@@ -126,6 +126,8 @@ curl -X POST http://localhost:3000/api/tools \
 
 MCP tools can also require approval — per agent, toggled on each selected tool in the agent's **Build** tab (the shield on the selected-tool badge). A skill's script can too (see [Scripts](#scripts)). Sub-agent calls never gate.
 
+**Only reads** (`readOnly` on the API) says a tool changes nothing when called, so an agent's [test cases](#test-cases) can call it for real. For MCP tools it is the eye next to the shield: it is saved at once and applies to every agent, and when a server declares that a tool only reads, **Load tools** offers to mark it.
+
 ## MCP servers
 
 An MCP server entry is a `serverUrl` plus optional static auth headers. The dashboard's **Test connection** button lists the server's tools before you save anything:
@@ -465,6 +467,51 @@ On the **Runs** page every row summarises its verdicts: a red badge counts failu
 - **Not evaluated**: runs with a stored transcript and no counted verdicts, for agents that have at least one active criterion, to spot gaps (for example runs from before you wrote a criterion).
 
 Next to them, **Needs attention** keeps the runs that failed, carry an open note, or were rated 👎 in the chat and not reviewed yet — the same list Home shows — and an agent's **Runs** link opens the list filtered to that agent. **Feedback** filters by thumb, and the Notes column shows it: a red 👎 is not reviewed yet. The run page shows the rating, its comment and who left it, and a 👎 has **Mark reviewed** (then **Reopen**). The filters combine. A run opened from the list remembers the filters it came from: the arrows at the top of the run page go to the newer and the older run in that same list, so a queue can be reviewed without going back to it.
+
+## Failures that repeat
+
+Under the criteria, the agent's **Evaluation** tab lists its failures by how many runs they happened in. Open one to see its latest runs and what was written about them. A run counts once per failure, whatever says so.
+
+- **Failed verdicts** of the last 30 days are joined by criterion, after human reviews.
+- **Open notes and 👎 comments** nobody has reviewed are free text. **Group them** sends the ones not in a failure yet, up to 100 at a time, to the builder model, which adds each to a criterion or a failure it already knows, or names a new one. Nothing is sent until you press it, and it needs a **Builder model** in **Settings**.
+
+**Mark as fixed**, once you published the fix, takes a failure off the list: its open notes are marked as applied, its 👎 as reviewed, and the verdicts of the runs until then stop counting here. Its test cases stay, and it comes back, saying so, if it happens in a new run. A note also leaves the list on its own when it is applied or dismissed, and a 👎 when it is marked reviewed. Editing the text of either takes it out of its group. Failures seen in a single run are folded at the end, and a 👎 without a comment is only counted, with a link to its runs.
+
+## Test cases
+
+Conversations to check a change against, at the end of the agent's **Evaluation** tab.
+
+- **Add cases**, on a failure, suggests up to three of its latest runs with different messages, none of which it already has as a case. Uncheck the ones you do not want and review the question the judge will answer, where yes means the failure is gone. It is the criterion's for a failed criterion; for grouped notes the builder model drafts it, and without one you write it. The failure then shows how many cases it has, and **Add more**, there only while its latest runs have a conversation it lacks, keeps the question.
+- **Add good runs** suggests runs rated 👍 in the chat, or whose verdict a person confirmed as a pass, with no 👎, open note or failed verdict. They have no question: a new answer is compared with the original.
+
+A case is a copy of the conversation, what the tools answered, the memory the run had and its attachments. It stays when the run expires or the chat is deleted, until you delete it, its agent, or [forget its subject](#memory). A run with two failures can be a case of each, with its own question. A run that failed, stopped at an approval or kept no conversation cannot be one.
+
+**Run with the draft** repeats the last message of every case with the published agent and with the saved draft, and the judge scores both answers. It runs in the background, three cases at a time in each process, so you can leave the page; **Stop** ends it within a few seconds. The published agent runs a case once and keeps the result until it changes. Without a draft, **Run the cases** runs the published agent alone.
+
+What a tool answers during a case:
+
+| The agent calls | It gets |
+|---|---|
+| A tool as the original run did, with the same input | The recorded result |
+| A tool marked **Only reads**, with other input | The real result, once: it is kept in the case for the next runs |
+| Any other tool | "Done. The call returned no data.", and nothing is called |
+
+A sub-agent runs for real, and its own tools follow this table. Skills, scripts and knowledge run as they are today, and nothing is saved to memory. Approvals are not asked for: a tool that needs one is called only if it is also marked **Only reads**, and inside a sub-agent it is denied, as always.
+
+The result is one line, such as "The draft fixes 2 of 3 failures and breaks nothing", and each case is in one group:
+
+- **Broken by the draft**: the published agent passes it and the draft does not. So is a good run the draft fails when the published agent gave no clear result.
+- **Still fails**: neither passes it.
+- **Couldn't check**: it did not pass, and it had called a tool nobody has marked either way, so what it lacked may be that tool's data. Say there whether the tool only reads, and the cases that waited for it run again.
+- **Needs a look**: the judge is not sure, or the case could not run. Open it to decide yourself with **It's right** or **It's wrong**, or to **Try again**. What you decide counts instead of the judge until the agent answers something else, and **Undo** takes it back.
+- **Fixed**: the draft passes it and the published agent does not.
+- **Still works**: both pass it.
+
+Open a case to see both answers, next to the original one for a good run, with where each tool result came from. These answers are not runs: they appear in neither **Runs** nor the metrics.
+
+A result is about the agent as it was: when the draft or the published agent changes afterwards, the panel says so until you run the cases again. If the agent changes while a case runs, or an MCP server it needed was down and the case did not pass, the case says it could not run instead of counting as a failure.
+
+**Review and publish** says when a case does not pass with the draft, or when the cases have not run since it last changed. It never stops you from publishing.
 
 ## The agent builder
 
