@@ -12,11 +12,18 @@
     "typecheck": {
       "dependsOn": ["^typecheck"]
     },
-    "test": {},
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
+    "test": {
+      "dependsOn": ["transit"]
+    },
     "test:coverage": {
+      "dependsOn": ["transit"],
       "outputs": ["coverage/**"]
     },
     "test:integration": {
+      "dependsOn": ["transit"],
       "passThroughEnv": ["DATABASE_URL"]
     },
     "test:e2e": {
