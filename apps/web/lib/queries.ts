@@ -14,6 +14,9 @@ import {
   isUuid,
   mcpServers,
   mcpToolMarks,
+  memoryEntries,
+  memoryEntryVersions,
+  memoryStores,
   type ReviewedVerdict,
   type RunEvaluationSkipReason,
   type RunEvaluationStatus,
@@ -36,7 +39,9 @@ import {
   gte,
   ilike,
   inArray,
+  isNull,
   ne,
+  notInArray,
   or,
   type SQL,
   sql,
@@ -422,6 +427,36 @@ export async function getAgentName(id: string): Promise<string | null> {
     .where(eq(agents.id, id))
     .limit(1);
   return row?.name ?? null;
+}
+
+const realRun = notInArray(agentRuns.source, ["dashboard", "draft"]);
+
+export async function agentWasUsed(id: string): Promise<boolean> {
+  const [runs, memories] = await Promise.all([
+    db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.agentId, id), realRun))
+      .limit(1),
+    db
+      .select({ id: memoryEntryVersions.id })
+      .from(memoryEntryVersions)
+      .innerJoin(
+        memoryEntries,
+        eq(memoryEntries.id, memoryEntryVersions.entryId),
+      )
+      .innerJoin(memoryStores, eq(memoryStores.id, memoryEntries.storeId))
+      .leftJoin(agentRuns, eq(agentRuns.id, memoryEntryVersions.runId))
+      .where(
+        and(
+          eq(memoryStores.ownerAgentId, id),
+          eq(memoryEntryVersions.author, "agent"),
+          or(isNull(memoryEntryVersions.runId), realRun),
+        ),
+      )
+      .limit(1),
+  ]);
+  return runs.length > 0 || memories.length > 0;
 }
 
 export async function getAgentDetail(id: string) {

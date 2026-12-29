@@ -453,7 +453,7 @@ export default function GuidePage() {
             <B>Not in the chat</B> (the default), <B>Everyone</B>, or{" "}
             <B>Some groups</B>. Admins make groups and give people their role on{" "}
             <A href="/users">Users</A>; a new account waits as pending until
-            then.
+            then, unless an admin lets new accounts in as users.
           </li>
           <li>
             Each chat turn is a run with source <B>Chat</B>, recorded with its

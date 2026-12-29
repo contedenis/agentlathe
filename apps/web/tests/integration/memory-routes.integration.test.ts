@@ -49,6 +49,7 @@ let versions: typeof import("../../app/api/memory-stores/[id]/entries/[entryId]/
 let proposal: typeof import("../../app/api/memory-stores/[id]/proposals/[proposalId]/route");
 let agentsRoute: typeof import("../../app/api/agents/route");
 let agentRoute: typeof import("../../app/api/agents/[id]/route");
+let storeRoute: typeof import("../../app/api/memory-stores/[id]/route");
 let queries: typeof import("../../lib/queries-memory");
 let forget: typeof import("../../app/api/subjects/forget/route");
 
@@ -97,6 +98,7 @@ describe("memory routes (requires Docker)", () => {
     );
     agentsRoute = await import("../../app/api/agents/route");
     agentRoute = await import("../../app/api/agents/[id]/route");
+    storeRoute = await import("../../app/api/memory-stores/[id]/route");
     queries = await import("../../lib/queries-memory");
     forget = await import("../../app/api/subjects/forget/route");
   }, 60000);
@@ -107,6 +109,7 @@ describe("memory routes (requires Docker)", () => {
   });
 
   beforeEach(async () => {
+    caller.role = "admin";
     await dbModule.db.delete(dbModule.memoryStores);
     await dbModule.db.delete(dbModule.agents);
   });
@@ -372,6 +375,54 @@ describe("memory routes (requires Docker)", () => {
     expect((await queries.getMemoryStore(id))?.partitions).toMatchObject([
       { partitionKey: "team-ops", pending: 0, entries: 1 },
     ]);
+  });
+
+  it("lets an editor delete an agent only tried in the Playground, and only an admin a used one or a memory", async () => {
+    const memory = { type: "agent", settings: settings() };
+    const { body: tried } = await createAgent("tried", memory);
+    const { body: ran } = await createAgent("ran");
+    const { body: remembers } = await createAgent("remembers", memory);
+    const [triedStore] = await ownedStores(tried.id);
+    const [store] = await ownedStores(remembers.id);
+    const [trial] = await dbModule.db
+      .insert(dbModule.agentRuns)
+      .values([
+        { agentId: tried.id, source: "dashboard", durationMs: 1 },
+        { agentId: tried.id, source: "draft", durationMs: 1 },
+        { agentId: ran.id, source: "chat", durationMs: 1 },
+      ])
+      .returning({ id: dbModule.agentRuns.id });
+    const learn = (storeId: string, agentId: string, runId: string | null) =>
+      dbModule.applyMemoryOps(
+        storeId,
+        agentId,
+        [{ op: "add", content: "Closes on Fridays." }],
+        { author: "agent", runId },
+      );
+    await learn(triedStore.id, tried.id, trial.id);
+    await learn(store.id, remembers.id, null);
+    const add = await entries.POST(
+      jsonRequest("POST", { content: "Added by hand." }),
+      params({ id: triedStore.id }),
+    );
+    expect(add.status).toBe(201);
+    const removeAgent = async (id: string) =>
+      (await agentRoute.DELETE(jsonRequest("DELETE"), params({ id }))).status;
+    const removeStore = async () =>
+      (await storeRoute.DELETE(jsonRequest("DELETE"), params({ id: store.id })))
+        .status;
+
+    caller.role = "editor";
+    expect(await removeAgent(tried.id)).toBe(204);
+    expect(await removeAgent(ran.id)).toBe(403);
+    expect(await removeAgent(remembers.id)).toBe(403);
+    expect(await removeStore()).toBe(403);
+    expect(await ownedStores(remembers.id)).toHaveLength(1);
+
+    caller.role = "admin";
+    expect(await removeStore()).toBe(204);
+    expect(await removeAgent(ran.id)).toBe(204);
+    expect(await removeAgent(remembers.id)).toBe(204);
   });
 
   it("lets only an admin forget a subject, forgets its memory and runs, and refuses a missing or overlong subject", async () => {

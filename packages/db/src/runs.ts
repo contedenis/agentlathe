@@ -36,6 +36,7 @@ export type AppSettings = TrackingFlags & {
   transcriptTtlDays: number;
   judgeModel: string;
   builderModel: string | null;
+  admitNewUsers: boolean;
 };
 
 const TRACK_COLUMN = {
@@ -64,6 +65,7 @@ const DEFAULTS: AppSettings = {
   transcriptTtlDays: DEFAULT_TRANSCRIPT_TTL_DAYS,
   judgeModel: DEFAULT_JUDGE_MODEL,
   builderModel: null,
+  admitNewUsers: false,
 };
 
 export async function getSettings(): Promise<AppSettings> {
@@ -78,6 +80,7 @@ export async function getSettings(): Promise<AppSettings> {
       transcriptTtlDays: settings.transcriptTtlDays,
       judgeModel: settings.judgeModel,
       builderModel: settings.builderModel,
+      admitNewUsers: settings.admitNewUsers,
     })
     .from(settings)
     .limit(1);
@@ -104,6 +107,7 @@ export async function setSettings(
       transcriptTtlDays: settings.transcriptTtlDays,
       judgeModel: settings.judgeModel,
       builderModel: settings.builderModel,
+      admitNewUsers: settings.admitNewUsers,
     });
   return row;
 }

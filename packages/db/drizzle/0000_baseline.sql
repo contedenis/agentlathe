@@ -529,6 +529,7 @@ CREATE TABLE "settings" (
 	"transcript_ttl_days" integer DEFAULT 180 NOT NULL,
 	"judge_model" text DEFAULT 'typesafe/jev-1.13' NOT NULL,
 	"builder_model" text,
+	"admit_new_users" boolean DEFAULT false NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "settings_ttl_check" CHECK ("settings"."agent_run_ttl_days" >= 0),
 	CONSTRAINT "settings_transcript_ttl_check" CHECK ("settings"."transcript_ttl_days" >= 0)

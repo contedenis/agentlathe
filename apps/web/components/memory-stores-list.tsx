@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useCurrentRole } from "@/components/current-role";
 import { DeleteResourceButton } from "@/components/delete-resource-button";
 import { EmptyState } from "@/components/empty-state";
 import {
@@ -26,6 +27,7 @@ export const MEMORY_DELETE_DESCRIPTION =
   "Everything it remembers and its history are deleted. The agent keeps running without it until you choose a memory again.";
 
 export function MemoryStoresList({ stores }: { stores: MemoryStoreListRow[] }) {
+  const canDelete = useCurrentRole() === "admin";
   const { query, setQuery, filtered } = useListFilter(
     stores,
     (store) => `${store.owner.name} ${store.memoryKey ?? ""}`,
@@ -60,7 +62,9 @@ export function MemoryStoresList({ stores }: { stores: MemoryStoreListRow[] }) {
                 <TableHead>Memories</TableHead>
                 <TableHead>Limit</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                {canDelete && (
+                  <TableHead className="text-right">Actions</TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -98,17 +102,19 @@ export function MemoryStoresList({ stores }: { stores: MemoryStoreListRow[] }) {
                       {store.isActive ? "in use" : "off"}
                     </Badge>
                   </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-2">
-                      <DeleteResourceButton
-                        endpoint={`/api/memory-stores/${store.id}`}
-                        resourceLabel="the memory"
-                        redirectTo="/memory"
-                        description={MEMORY_DELETE_DESCRIPTION}
-                        size="sm"
-                      />
-                    </div>
-                  </TableCell>
+                  {canDelete && (
+                    <TableCell>
+                      <div className="flex justify-end gap-2">
+                        <DeleteResourceButton
+                          endpoint={`/api/memory-stores/${store.id}`}
+                          resourceLabel="the memory"
+                          redirectTo="/memory"
+                          description={MEMORY_DELETE_DESCRIPTION}
+                          size="sm"
+                        />
+                      </div>
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

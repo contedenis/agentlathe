@@ -99,12 +99,14 @@ export default async function MemoryStorePage({
         >
           Configure in the agent
         </Button>
-        <DeleteResourceButton
-          endpoint={`/api/memory-stores/${store.id}`}
-          resourceLabel="the memory"
-          redirectTo="/memory"
-          description={MEMORY_DELETE_DESCRIPTION}
-        />
+        {user?.role === "admin" && (
+          <DeleteResourceButton
+            endpoint={`/api/memory-stores/${store.id}`}
+            resourceLabel="the memory"
+            redirectTo="/memory"
+            description={MEMORY_DELETE_DESCRIPTION}
+          />
+        )}
       </div>
 
       <Card>

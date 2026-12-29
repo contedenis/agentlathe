@@ -226,7 +226,7 @@ Separately: Next.js and Turborepo each phone home anonymous build telemetry by d
 
 ## Security model
 
-**The dashboard requires signing in** through your OpenID Connect provider. agentlathe stores no passwords. Accounts have fixed roles: `admin` (users, settings, MCP servers and skill scripts), `editor` (the rest of the dashboard) and `user` (the chat only); a new account waits as `pending` until an admin gives it one.
+**The dashboard requires signing in** through your OpenID Connect provider. agentlathe stores no passwords. Accounts have fixed roles: `admin` (users, settings, MCP servers and skill scripts), `editor` (the rest of the dashboard) and `user` (the chat only); a new account waits as `pending` until an admin gives it one, unless an admin lets new accounts in as `user`.
 
 **`/v1` and MCP take API keys.** A personal key acts as the person who created it, with their memory; a service key, which only an admin creates, reaches the agents it lists and names each run's subject with `x-subject-id`, for an integration that serves other people. Put a reverse proxy with TLS in front of anything you expose, and do not bind agentlathe directly to a public interface. `docker-compose.yml` binds the app to `127.0.0.1` only; `pnpm dev` does not. The operational details — the CSRF check, `APP_URL`, what to back up — are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); the known tradeoffs and [how to report a vulnerability](SECURITY.md#reporting-a-vulnerability), in [SECURITY.md](SECURITY.md).
 

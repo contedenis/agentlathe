@@ -63,6 +63,7 @@ export type AuthProfile = { email: string; emailVerified: boolean };
 export type AuthBootstrap = {
   adminEmail?: string;
   allowedDomains: string[];
+  admitNewUsers?: boolean;
 };
 
 export function parseAllowedDomains(raw: string | undefined): string[] {
@@ -85,12 +86,12 @@ export function isBootstrapAdmin(
 
 export function initialRole(
   profile: AuthProfile,
-  { adminEmail, allowedDomains }: AuthBootstrap,
+  { adminEmail, allowedDomains, admitNewUsers }: AuthBootstrap,
 ): UserRole | null {
   if (isBootstrapAdmin(profile, adminEmail)) return "admin";
   if (allowedDomains.length > 0) {
     const domain = profile.email.trim().toLowerCase().split("@").pop() ?? "";
     if (!profile.emailVerified || !allowedDomains.includes(domain)) return null;
   }
-  return "pending";
+  return admitNewUsers && profile.emailVerified ? "user" : "pending";
 }

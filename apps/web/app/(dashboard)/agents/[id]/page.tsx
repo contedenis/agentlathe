@@ -31,6 +31,7 @@ import { MEMORY_SCOPE_LABEL } from "@/lib/memory-rules";
 import { memoryConfigOf } from "@/lib/memory-settings";
 import { getOpenRouterModels } from "@/lib/openrouter-models";
 import {
+  agentWasUsed,
   getAgentCriteria,
   getAgentDetail,
   getAgentFormCatalogs,
@@ -70,6 +71,7 @@ export default async function AgentDetailPage({
     settings,
     groups,
     chatGroupIds,
+    wasUsed,
   ] = await Promise.all([
     getAgentDetail(id),
     getDraftState(id),
@@ -88,6 +90,7 @@ export default async function AgentDetailPage({
     getSettings(),
     listGroupOptions(),
     listAgentChatGroupIds(id),
+    agentWasUsed(id),
   ]);
   if (!agent || !state) notFound();
   const usedMemories = agent.memoryStores.filter(
@@ -150,7 +153,11 @@ export default async function AgentDetailPage({
               Metrics
               <ArrowUpRightIcon />
             </Button>
-            <AgentActionsMenu agentId={id} isActive={Boolean(agent.isActive)} />
+            <AgentActionsMenu
+              agentId={id}
+              isActive={Boolean(agent.isActive)}
+              wasUsed={wasUsed}
+            />
           </div>
         }
       />

@@ -353,6 +353,7 @@ export const settings = pgTable(
       .default(DEFAULT_TRANSCRIPT_TTL_DAYS),
     judgeModel: text("judge_model").notNull().default(DEFAULT_JUDGE_MODEL),
     builderModel: text("builder_model"),
+    admitNewUsers: boolean("admit_new_users").notNull().default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

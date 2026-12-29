@@ -28,6 +28,7 @@ const trackingSchema = z
       .optional(),
     judgeModel: z.string().trim().min(1).max(200).optional(),
     builderModel: z.string().trim().min(1).max(200).nullable().optional(),
+    admitNewUsers: z.boolean().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: "Send at least one field.",

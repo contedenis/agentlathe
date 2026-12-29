@@ -1161,6 +1161,7 @@ describe("CRUD routes (requires Docker)", () => {
         transcriptTtlDays: 180,
         judgeModel: "typesafe/jev-1.13",
         builderModel: null,
+        admitNewUsers: false,
       });
     });
 

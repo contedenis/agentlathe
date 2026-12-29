@@ -1,5 +1,5 @@
 {
-  "id": "23fa758b-759b-4d8b-9060-b8a038e8693c",
+  "id": "ad0e77b8-d840-46a6-ab37-54f4aaf4316f",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -4796,6 +4796,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "admit_new_users": {
+          "name": "admit_new_users",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "updated_at": {
           "name": "updated_at",

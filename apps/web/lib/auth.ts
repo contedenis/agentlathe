@@ -1,6 +1,7 @@
 import {
   accounts,
   db,
+  getSettings,
   sessions,
   type UserRole,
   users,
@@ -91,9 +92,10 @@ function createAuth() {
       user: {
         create: {
           before: async (user) => {
+            const { admitNewUsers } = await getSettings();
             const role = initialRole(
               { email: user.email, emailVerified: user.emailVerified },
-              { adminEmail, allowedDomains },
+              { adminEmail, allowedDomains, admitNewUsers },
             );
             if (!role) return false;
             return { data: { ...user, role, disabled: false } };

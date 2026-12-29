@@ -4,10 +4,10 @@ How to build agents in agentlathe, review what they did and call them from the o
 
 ## Users and roles
 
-Everyone signs in through the instance's identity provider (see [Sign-in](DEPLOYMENT.md#sign-in) to set one up). The first sign-in of an address creates an account; the one in `ADMIN_EMAIL` starts as **admin**, every other one as **pending**, which sees a waiting page until an admin gives it a role on **Users** (`/users`):
+Everyone signs in through the instance's identity provider (see [Sign-in](DEPLOYMENT.md#sign-in) to set one up). The first sign-in of an address creates an account; the one in `ADMIN_EMAIL` starts as **admin**, every other one as **pending**, which sees a waiting page until an admin gives it a role on **Users** (`/users`). To skip that wait, an admin can turn on **Let new accounts in as users** there: from then on, a new account with a verified email starts as **user**, and those already waiting stay as they are. With it on, set `AUTH_ALLOWED_DOMAINS` unless your provider signs in only your own people. The roles:
 
-- **Admin** — everything, plus users, **Settings**, **MCP servers** (they hold credentials) and the script of a skill: only an admin can add, change or test-run one.
-- **Editor** — the rest of the dashboard: agents, tools, skills (their script read-only), knowledge, memory, schedules, runs, metrics and criteria.
+- **Admin** — everything, plus users, **Settings**, **MCP servers** (they hold credentials) and the script of a skill: only an admin can add, change or test-run one. Also only an admin can delete a memory, or an agent that was used outside the Playground, and [forget a subject](#memory).
+- **Editor** — the rest of the dashboard: agents, tools, skills (their script read-only), knowledge, memory, schedules, runs, metrics and criteria. An editor can delete what they work with, except as above, and deactivate any agent.
 - **User** — no dashboard. The role is for the chat: a user sees the agents published for everyone or for one of their groups.
 
 **Groups**, at the bottom of **Users**, decide which agents each user sees in the chat. An admin creates a group and picks its members; each agent's **Chat** card, in its **Settings** tab, says who can talk to it: nobody (the default), everyone, or some groups. **Show its reasoning in the chat** (off by default) lets people open the model's reasoning, folded above the answer, when the model shares it; it often repeats the system prompt, the skills and what tools returned, so turn it on only for people who may read those. Editors and admins see every active agent. A user's personal API key reaches the same agents the user sees, and follows their groups as they change.
@@ -100,7 +100,7 @@ curl -X POST http://localhost:3000/api/agents \
   }'
 ```
 
-Agents can be **deactivated** (`isActive: false`) rather than deleted: an inactive agent disappears from `/v1/models`, its MCP endpoint returns 404, and its runs stay.
+Agents can be **deactivated** (`isActive: false`) rather than deleted: an inactive agent disappears from `/v1/models`, its MCP endpoint returns 404, and its runs stay. Deleting one also deletes its runs, memory, test cases and history, so only an admin can delete one that was used outside the Playground: in the chat, the API, MCP or a schedule. An editor can delete one that was only tried.
 
 ## HTTP tools
 
@@ -285,7 +285,7 @@ A run that lacks what its memory needs (a subject for a per-subject memory, the 
 
 **Compaction.** When a memory passes 90% of its limit after a run, the agent's model consolidates it down to 60%: it keeps, merges or deletes entries, giving a reason for each deletion, and keeps pinned ones as they are. The result is checked before it is applied (every entry accounted for once, pinned ones included in the 60%) and retried once with what was wrong; if it still fails, nothing changes and the failure is listed. A merged or dropped entry keeps its history and can be restored like any deleted one. If the pinned entries alone take more than 60%, the memory is not compacted and its page says so.
 
-**The Memory section** lists every agent's memory. Its page shows the memory, one per subject for a per-subject memory, and lets you add, edit, pin, delete and restore entries, with the history of each: nothing is overwritten, every change to an entry's text is a new version, and a deleted entry keeps its history and can be restored. The run page shows the memory a run loaded, rebuilt at the revision it saw, and what the run changed.
+**The Memory section** lists every agent's memory. Its page shows the memory, one per subject for a per-subject memory, and lets you add, edit, pin, delete and restore entries, with the history of each: nothing is overwritten, every change to an entry's text is a new version, and a deleted entry keeps its history and can be restored. Deleting a whole memory cannot be undone, and only an admin can. The run page shows the memory a run loaded, rebuilt at the revision it saw, and what the run changed.
 
 ```bash
 curl -X POST http://localhost:3000/api/agents \

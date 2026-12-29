@@ -121,6 +121,25 @@ describe("initialRole", () => {
     ).toBe("pending");
   });
 
+  it("lets verified accounts in as users when new accounts are admitted, and no one higher", () => {
+    const open = { ...bootstrap, admitNewUsers: true };
+    expect(
+      initialRole({ email: "ana@example.com", emailVerified: true }, open),
+    ).toBe("user");
+    expect(
+      initialRole({ email: "ana@example.com", emailVerified: false }, open),
+    ).toBe("pending");
+    expect(
+      initialRole({ email: "admin@example.com", emailVerified: false }, open),
+    ).toBe("pending");
+    expect(
+      initialRole(
+        { email: "ana@other.com", emailVerified: true },
+        { ...open, allowedDomains: ["example.com"] },
+      ),
+    ).toBeNull();
+  });
+
   it("refuses sign-ups outside the allowed domains", () => {
     const restricted = { allowedDomains: ["example.com"] };
     expect(

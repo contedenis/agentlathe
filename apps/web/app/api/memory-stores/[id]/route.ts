@@ -1,6 +1,7 @@
 import { db, memoryStores } from "@agentlathe/db";
 import { eq } from "drizzle-orm";
 import { isUuid } from "@/lib/api-helpers";
+import { requireRole } from "@/lib/auth";
 import { getMemoryStore } from "@/lib/queries-memory";
 
 const invalidId = () =>
@@ -19,9 +20,11 @@ export async function GET(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const auth = await requireRole(req, "admin");
+  if ("error" in auth) return auth.error;
   const { id } = await params;
   if (!isUuid(id)) return invalidId();
   const [row] = await db

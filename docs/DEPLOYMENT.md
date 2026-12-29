@@ -102,12 +102,12 @@ agentlathe signs people in through an OpenID Connect identity provider: Google, 
    - `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` — from step 1. `OIDC_PROVIDER_NAME` names the sign-in button.
    - `ADMIN_EMAIL` — the address that signs in as admin.
    - `AUTH_ALLOWED_DOMAINS` (optional) — comma-separated email domains allowed to create an account; anyone else is refused instead of waiting.
-3. **Sign in as `ADMIN_EMAIL`**, then approve everyone else on **Users**. A new account starts as **pending** and sees nothing until an admin gives it a role:
+3. **Sign in as `ADMIN_EMAIL`**, then approve everyone else on **Users**. A new account starts as **pending** and sees nothing until an admin gives it a role. **Let new accounts in as users**, on the same page, gives the `user` role to new accounts with a verified email instead. The roles:
 
 | Role | Can |
 |---|---|
-| `admin` | Everything: users, settings, MCP servers (they hold credentials), and adding, changing or test-running a skill's script. |
-| `editor` | Everything else in the dashboard: agents, tools, skills, knowledge, memory, schedules, runs, metrics, criteria. |
+| `admin` | Everything: users, settings, MCP servers (they hold credentials), adding, changing or test-running a skill's script, deleting an agent used outside the Playground, and forgetting a subject. |
+| `editor` | Everything else in the dashboard: agents, tools, skills, knowledge, memory, schedules, runs, metrics, criteria. Not deleting a memory, or an agent used outside the Playground. |
 | `user` | The chat only: the agents published for everyone or for one of their groups. |
 
 The provider must mark the admin's email as verified (`email_verified`), or that account starts as pending like any other: some providers let anyone type any address. `ADMIN_EMAIL` is also the way back in: that account is made an active admin again every time it signs in. Changing someone's role or turning their account off signs them out.
@@ -121,7 +121,7 @@ OIDC_CLIENT_SECRET=<client secret>
 OIDC_PROVIDER_NAME=Google
 ```
 
-With an *External* consent screen any Google account can create a pending account; set `AUTH_ALLOWED_DOMAINS` to keep the list to your domains.
+With an *External* consent screen any Google account can create a pending account, or one with access to the chat if new accounts are let in as users; set `AUTH_ALLOWED_DOMAINS` to keep the list to your domains.
 
 ## The scheduler
 

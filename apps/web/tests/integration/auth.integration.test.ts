@@ -106,6 +106,20 @@ describe("auth (requires Docker)", () => {
       expect(other.role).toBe("pending");
     });
 
+    it("lets a new account in as a user while the setting is on, leaving those already waiting", async () => {
+      const waiting = await createUser("queued@agentlathe.test");
+      await dbModule.setSettings({ admitNewUsers: true });
+      const admitted = await createUser("admitted@agentlathe.test");
+      await dbModule.setSettings({ admitNewUsers: false });
+
+      expect(admitted.role).toBe("user");
+      const [still] = await dbModule.db
+        .select({ role: dbModule.users.role })
+        .from(dbModule.users)
+        .where(eq(dbModule.users.id, waiting.id));
+      expect(still.role).toBe("pending");
+    });
+
     it("never promotes an unverified ADMIN_EMAIL", async () => {
       await dbModule.db
         .delete(dbModule.users)

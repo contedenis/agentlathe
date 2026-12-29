@@ -2,8 +2,8 @@ import { agents, db } from "@agentlathe/db";
 import { eq } from "drizzle-orm";
 import { lockPublished, recordPublication } from "@/lib/agent-publications";
 import { dbErrorResponse, isUuid, parseBody } from "@/lib/api-helpers";
-import { getSessionUser } from "@/lib/auth";
-import { getAgentDetail } from "@/lib/queries";
+import { getSessionUser, requireRole } from "@/lib/auth";
+import { agentWasUsed, getAgentDetail } from "@/lib/queries";
 import { replaceAgentRelations } from "../relations";
 import { agentUpdateSchema } from "../schema";
 
@@ -96,12 +96,22 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const auth = await requireRole(req, "editor");
+  if ("error" in auth) return auth.error;
   const { id } = await params;
   if (!isUuid(id))
     return Response.json({ error: "Invalid id." }, { status: 400 });
+  if (auth.user.role !== "admin" && (await agentWasUsed(id)))
+    return Response.json(
+      {
+        error:
+          "Only an admin can delete an agent that was used outside the Playground. Deactivate it instead.",
+      },
+      { status: 403 },
+    );
 
   const [row] = await db.delete(agents).where(eq(agents.id, id)).returning();
   if (!row)

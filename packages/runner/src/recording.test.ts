@@ -254,6 +254,7 @@ describe("createRunRecorder — the single writer of the run record", () => {
       transcriptTtlDays: 14,
       judgeModel: "typesafe/jev-1.13",
       builderModel: null,
+      admitNewUsers: false,
     });
   });
 
