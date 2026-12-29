@@ -4,6 +4,8 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
 ### Added
 
 - **Failures that repeat.** An agent's **Evaluation** tab lists what goes wrong most, by how many runs it happened in, with the runs behind each failure. Failed verdicts are joined by criterion. **Mark as fixed** takes a failure off the list, and it comes back if it happens again. Open notes and 👎 comments are joined when you press **Group them**, which sends them, and the agent's criteria, to the builder model.
@@ -305,7 +307,8 @@ What changed in each version of agentlathe, written for the people running an in
 
 First public release: agents defined in Postgres and exposed through an in-app Playground, an OpenAI-compatible `/v1` and one MCP endpoint per agent, with HTTP tools, MCP servers, skills, sub-agents and approval gates. Every call becomes a run you can read and annotate with fix drafts, and `/metrics` covers runs, latency, tokens and cost.
 
-[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/contedenis/agentlathe/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/contedenis/agentlathe/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/contedenis/agentlathe/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/contedenis/agentlathe/compare/v0.7.1...v0.8.0
