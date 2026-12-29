@@ -171,8 +171,9 @@ export default function GuidePage() {
           </li>
           <li>
             Save and try it in the chat of its <B>Build</B> tab, with the kind
-            of messages it will really get. What you change there later is a
-            draft: people keep getting the published agent until you choose{" "}
+            of messages it will really get. Its tools run for real there, so a
+            test can send an actual email. What you change later is a draft:
+            people keep getting the published agent until you choose{" "}
             <B>Review and publish</B>, and <B>History</B> takes you back to an
             earlier version.
           </li>
@@ -321,10 +322,10 @@ export default function GuidePage() {
         <H3>Approvals</H3>
         <P>
           A tool that changes something (closes a ticket, sends an email) can
-          require approval. The Playground asks you before it runs; an MCP
-          client that supports it asks its user. Calls through the API,
-          schedules and sub-agents have nobody to ask, so the tool is denied and
-          the agent is told why.
+          require approval. The Playground asks you before it runs, the chat
+          asks the person in it, and an MCP client that supports it asks its
+          user. Calls through the API, schedules and sub-agents have nobody to
+          ask, so the tool is denied and the agent is told why.
         </P>
       </Section>
 
@@ -443,10 +444,22 @@ export default function GuidePage() {
       <Section id="chat">
         <P>
           The <A href="/chat">chat</A> is where the rest of your team talks to
-          the agents you publish. Accounts with the <B>user</B> role see only
-          the chat; editors and admins also have the dashboard, and see every
-          active agent in the chat to try it out.
+          the agents you publish. What each account can do depends on its role:
         </P>
+        <Table
+          head={["Role", "What it can do"]}
+          rows={[
+            ["User", "Chat with the agents published for them. No dashboard."],
+            [
+              "Editor",
+              "Build agents, tools, skills, knowledge and schedules, and review runs. In the chat, sees every active agent.",
+            ],
+            [
+              "Admin",
+              "Everything. Only an admin manages users, settings, MCP servers and the scripts of skills, and deletes a memory or an agent that was used outside the Playground.",
+            ],
+          ]}
+        />
         <List>
           <li>
             <B>Who can chat with an agent</B> is set in its <B>Settings</B> tab:{" "}
@@ -499,13 +512,24 @@ export default function GuidePage() {
           <li>
             <B>Record external traffic</B>, on each agent, also stores the
             messages of its API and MCP calls, so you can read and judge them.
-            Playground, chat and schedule runs always keep their messages.
+            Playground, draft, chat and schedule runs always keep their
+            messages.
+          </li>
+          <li>
+            <B>Runs and their messages are deleted</B> after 180 days by
+            default. An admin can change it in <A href="/settings">Settings</A>.
           </li>
           <li>
             <B>Criteria</B> are yes/no questions a judge answers about every
             run, written in the agent&apos;s <B>Evaluation</B> tab. With{" "}
             <B>Evaluate new runs automatically</B> on, each new run with stored
             messages is judged as soon as it ends.
+          </li>
+          <li>
+            <B>Needs review</B>, on <A href="/runs">Runs</A>, lists the runs the
+            judge was not sure about. On the run page, <B>Pass</B> or{" "}
+            <B>Fail</B> records your own verdict, which counts instead of the
+            judge&apos;s, also when the judge was sure and wrong.
           </li>
           <li>
             <B>Note a fix</B> on a turn or a tool call records what went wrong
@@ -515,7 +539,17 @@ export default function GuidePage() {
           <li>
             <B>Failures that repeat</B>, in the same <B>Evaluation</B> tab,
             shows what goes wrong in the most runs. <B>Group them</B> joins the
-            notes and thumbs down about the same failure.
+            notes and thumbs down about the same failure. Once you publish the
+            fix, <B>Mark as fixed</B> takes it off the list; it comes back if it
+            happens again.
+          </li>
+          <li>
+            <B>Test cases</B>, below them, are copies of runs to check a change
+            against: <B>Add cases</B>, on a failure, takes runs that had it, and{" "}
+            <B>Add good runs</B>, runs that went well. <B>Run with the draft</B>{" "}
+            answers them all and says what the draft fixes and breaks. A tool
+            call that was not recorded is simulated, unless you marked the tool{" "}
+            <B>Only reads</B>.
           </li>
           <li>
             <B>Try with draft</B>, on a run whose agent has a draft, repeats its
@@ -593,6 +627,25 @@ export default function GuidePage() {
             agent is active, and, for <B>Some groups</B>, that the person is in
             one of them on <A href="/users">Users</A>. An account that is still
             pending sees nothing.
+          </P>
+        </Question>
+        <Question question="My schedule skipped a run, or paused itself.">
+          <P>
+            A run that comes due while the app is down, or while the previous
+            one is still going, is skipped and not made up later. After five
+            failed or blocked runs in a row the schedule pauses and says why on
+            its page; activate it again once that is solved.
+          </P>
+        </Question>
+        <Question question="Someone left the team, or wants their data deleted.">
+          <P>
+            If they only left, an admin turns their account off on{" "}
+            <A href="/users">Users</A>: they cannot sign in, and nothing is
+            deleted. <B>Forget subject</B>, on <A href="/runs">Runs</A> filtered
+            by a subject and also only for admins, is for when their data has to
+            go: it deletes their chats, their memory, the messages of their runs
+            and the test cases made from them. It cannot be undone, and it does
+            not remove the account.
           </P>
         </Question>
         <Question question="Can I change an agent's ID?">
