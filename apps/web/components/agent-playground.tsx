@@ -116,7 +116,7 @@ export function AgentPlayground({
   acceptsImages?: boolean;
   draft?: Pick<
     AgentDraftEditor,
-    "revision" | "save" | "pending" | "theirs" | "catchUp"
+    "config" | "revision" | "save" | "pending" | "theirs" | "catchUp"
   >;
   footnote?: ReactNode;
 }) {
@@ -452,6 +452,7 @@ export function AgentPlayground({
           canSubmit={
             !isBusy &&
             !draftBlocked &&
+            pendingApprovals.length === 0 &&
             (input.trim() !== "" || attachments.length > 0)
           }
           placeholder={`Message ${agentName}`}
@@ -469,7 +470,10 @@ export function AgentPlayground({
           tools={
             <AttachButton
               uploadUrl="/api/attachments"
-              fields={{ agentId }}
+              fields={{
+                agentId,
+                ...(draft && { draftModel: draft.config.model }),
+              }}
               acceptsImages={acceptsImages}
               attached={attachments.length}
               disabled={isBusy}

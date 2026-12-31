@@ -76,9 +76,16 @@ describe("AgentPlayground", () => {
       screen.getByText("danger", { selector: "code" }),
     ).toBeInTheDocument();
 
+    await user.type(
+      screen.getByRole("textbox", { name: "Message" }),
+      "never mind",
+    );
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+
     await user.click(screen.getByRole("button", { name: "Approve" }));
 
     await screen.findByText("Understood.");
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const secondCallBody = JSON.parse(

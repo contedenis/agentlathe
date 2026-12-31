@@ -12,6 +12,13 @@ let poolInstance: Pool | undefined;
 let dbInstance: Database | undefined;
 
 const DEFAULT_STATEMENT_TIMEOUT_SECONDS = 60;
+const DEFAULT_POOL_MAX = 10;
+const CONNECTION_WAIT_MS = 30_000;
+
+function poolMax(): number {
+  const max = Number(process.env.DB_POOL_MAX);
+  return Number.isInteger(max) && max > 0 ? max : DEFAULT_POOL_MAX;
+}
 
 // 0 leaves the server's own setting: pg sends no startup parameter for a falsy value.
 function statementTimeoutMs(): number {
@@ -32,6 +39,8 @@ function createPool(): Pool {
   const created = new Pool({
     connectionString,
     statement_timeout: statementTimeoutMs(),
+    max: poolMax(),
+    connectionTimeoutMillis: CONNECTION_WAIT_MS,
   });
   created.on("error", (err) => {
     console.error("Postgres pool error:", err);

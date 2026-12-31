@@ -12,6 +12,11 @@ import {
   tool,
 } from "ai";
 import { z } from "zod";
+import {
+  type AnswerFormat,
+  buildAnswerModel,
+  renderAnswerFormat,
+} from "./answer-format";
 import type { ApprovalStrategy } from "./approval";
 import {
   MAX_SUB_AGENT_CALLS,
@@ -19,10 +24,10 @@ import {
   type RunContext,
   type RuntimeCtx,
 } from "./context";
+import { contextTokens } from "./context-tokens";
 import {
   addTool,
   buildProvider,
-  estimateTokens,
   getContextLimit,
   toolResultLimit,
 } from "./helpers";
@@ -85,9 +90,9 @@ export function buildSystemPrompt(
       `## Available skills\nUse the \`load_skill\` tool with the skill name to load its full content.\n${listed}`,
     );
   }
-  if (memory.length > 0) sections.push(renderMemorySection(memory));
   const knowledgeSection = knowledge ? renderKnowledgeSection(knowledge) : "";
   if (knowledgeSection) sections.push(knowledgeSection);
+  if (memory.length > 0) sections.push(renderMemorySection(memory));
   return sections.join("\n\n");
 }
 
@@ -137,10 +142,14 @@ export function buildLoadSkillTool(skills: SkillRow[]): Tool {
 
 export function buildPrepareStep(
   agent: AgentRow,
+  tools: ToolSet,
 ): PrepareStepFunction<ToolSet> {
-  return async ({ messages, instructions }) => {
-    const limit = await getContextLimit(agent.model);
-    if (estimateTokens([instructions ?? "", messages]) > limit * 0.8) {
+  return async ({ messages, instructions, steps }) => {
+    const [limit, used] = await Promise.all([
+      getContextLimit(agent.model),
+      contextTokens({ instructions, messages, tools }, steps.at(-1)),
+    ]);
+    if (used > limit * 0.8) {
       return {
         messages: pruneMessages({
           messages,
@@ -159,6 +168,7 @@ type RuntimeOptions = {
   replay?: Replay;
   testing?: TestCalls;
   allowSystemInMessages?: boolean;
+  answerFormat?: AnswerFormat;
 };
 
 export async function buildAgentRuntime(
@@ -277,23 +287,31 @@ async function assembleRuntime(
   const tested =
     ctx.testing &&
     testTools(ctx.testing, toolset, toolKinds, toolMark, ctx.depth > 0);
+  const tools = replayed?.tools ?? tested ?? toolset;
+
+  const answerFormat = options?.answerFormat;
+  const systemPrompt = buildSystemPrompt(
+    agent,
+    skills,
+    memory.stores,
+    knowledge,
+    scriptTools,
+  );
 
   try {
     const runtime = new ToolLoopAgent({
-      model: buildProvider(agent.model),
-      instructions: buildSystemPrompt(
-        agent,
-        skills,
-        memory.stores,
-        knowledge,
-        scriptTools,
-      ),
-      tools: replayed?.tools ?? tested ?? toolset,
+      model: answerFormat
+        ? buildAnswerModel(agent.model, answerFormat)
+        : buildProvider(agent.model),
+      instructions: answerFormat
+        ? `${systemPrompt}\n\n${renderAnswerFormat(answerFormat)}`
+        : systemPrompt,
+      tools,
       stopWhen: options?.stopWhen ?? stepCountIs(agent.maxSteps ?? 20),
       toolApproval: buildApproval?.(approvalToolNames),
       allowSystemInMessages:
         options?.allowSystemInMessages ?? Boolean(options?.replay),
-      prepareStep: buildPrepareStep(agent),
+      prepareStep: buildPrepareStep(agent, tools),
       telemetry: { functionId: agent.id },
       ...collector.callbacks,
     });

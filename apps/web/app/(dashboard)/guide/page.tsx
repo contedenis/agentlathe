@@ -471,7 +471,8 @@ export default function GuidePage() {
           <li>
             Each chat turn is a run with source <B>Chat</B>, recorded with its
             messages. People can attach files, approve gated tools themselves,
-            and rate an answer 👍 or 👎.
+            and rate an answer 👍 or 👎. An ⓘ by an attached file says when the
+            agent will not get all of it.
           </li>
           <li>
             A 👎 lands in <B>Needs attention</B> on Home and Runs, with the
@@ -626,9 +627,9 @@ export default function GuidePage() {
         </Question>
         <Question question="Metrics shows a dash instead of the cost.">
           <P>
-            Nobody publishes a price for that agent&apos;s model, which is
-            normal for a model you run yourself. Runs, tokens and latency are
-            measured all the same.
+            The provider did not say what the runs cost, and nobody publishes a
+            price for that agent&apos;s model. It is normal for a model you run
+            yourself. Runs, tokens and latency are measured all the same.
           </P>
         </Question>
         <Question question="The agent misses the images or tables of an attached PDF.">
@@ -643,6 +644,14 @@ export default function GuidePage() {
             API and MCP runs are not recorded by default. Turn them on under{" "}
             <A href="/settings">Settings</A>, and turn on{" "}
             <B>Record external traffic</B> on the agent to keep their messages.
+          </P>
+        </Question>
+        <Question question="The API ignores my temperature, max_tokens or tools.">
+          <P>
+            On purpose: an agent answers as you built and tested it, whoever
+            calls it, and only uses the tools you attached to it here. What a
+            client can choose is the format: <C>response_format</C> asks for
+            JSON.
           </P>
         </Question>
         <Question question="My API calls get a 401 or a 403.">
@@ -676,9 +685,9 @@ export default function GuidePage() {
             <A href="/users">Users</A>: they cannot sign in, and nothing is
             deleted. <B>Forget subject</B>, on <A href="/runs">Runs</A> filtered
             by a subject and also only for admins, is for when their data has to
-            go: it deletes their chats, their memory, the messages of their runs
-            and the test cases made from them. It cannot be undone, and it does
-            not remove the account.
+            go: it deletes their chats, their memory, the messages of their
+            runs, the test cases made from them and the schedules that act for
+            them. It cannot be undone, and it does not remove the account.
           </P>
         </Question>
         <Question question="Can I change an agent's ID?">

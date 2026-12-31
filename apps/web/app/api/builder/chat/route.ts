@@ -13,19 +13,6 @@ const chatBodySchema = z.object({
   agentId: z.string().refine(isUuid).optional(),
 });
 
-const UNFINISHED = new Set(["input-streaming", "input-available"]);
-
-function withoutUnfinishedToolCalls(messages: UIMessage[]): UIMessage[] {
-  return messages
-    .map((message) => ({
-      ...message,
-      parts: message.parts.filter(
-        (part) => !("state" in part && UNFINISHED.has(String(part.state))),
-      ),
-    }))
-    .filter((message) => message.parts.length > 0);
-}
-
 export async function POST(req: Request) {
   const parsed = await parseBody(req, chatBodySchema);
   if ("error" in parsed) return parsed.error;
@@ -57,7 +44,7 @@ export async function POST(req: Request) {
     model: builderModel,
     instructions: builderInstructions(catalog, agent),
     tools: buildBuilderTools(catalog, agent),
-    messages: withoutUnfinishedToolCalls(validated.data as UIMessage[]),
+    messages: validated.data as UIMessage[],
     abortSignal: req.signal,
   });
 }

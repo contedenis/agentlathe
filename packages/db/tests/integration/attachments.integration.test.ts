@@ -12,7 +12,7 @@ import {
   type StartedTestContainer,
   Wait,
 } from "testcontainers";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const migrationsFolder = fileURLToPath(
   new URL("../../drizzle", import.meta.url),
@@ -122,6 +122,40 @@ describe("attachment blobs (requires Docker)", () => {
       )
     ).text();
     expect(listing.match(/<Key>/g)).toHaveLength(1);
+  });
+
+  it("leaves no object behind when one of several uploads fails", async () => {
+    useS3(true);
+    const blobs = [png(5), png(6)].map((bytes) => ({
+      sha256: dbModule.sha256Hex(bytes),
+      mediaType: "image/png",
+      bytes,
+    }));
+    const [uploaded, refused] = blobs;
+    const realFetch = globalThis.fetch;
+    const uploads: Promise<Response>[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      if (request.method !== "PUT") return realFetch(request);
+      if (request.url.includes(refused.sha256))
+        return new Response("no", { status: 400 });
+      const upload = realFetch(request);
+      uploads.push(upload);
+      return upload;
+    });
+    try {
+      await expect(dbModule.storeBlobs(blobs)).rejects.toThrow("S3 PUT");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect((await Promise.all(uploads)).map((res) => res.ok)).toEqual([true]);
+    expect(await rowOf(uploaded.sha256)).toBeUndefined();
+    const listing = await (
+      await s3Client.fetch(
+        `${endpoint}/${BUCKET}?list-type=2&prefix=attachments/${uploaded.sha256}/`,
+      )
+    ).text();
+    expect(listing).not.toContain("<Key>");
   });
 
   it("deletes the object with its row once nothing refers to it", async () => {

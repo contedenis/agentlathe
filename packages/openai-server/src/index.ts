@@ -34,10 +34,10 @@ type OpenAIChatCompletion = {
   };
 };
 
-function mapFinishReason(reason: FinishReason): string {
+function mapFinishReason(reason: FinishReason, hasToolCalls: boolean): string {
   switch (reason) {
     case "tool-calls":
-      return "tool_calls";
+      return hasToolCalls ? "tool_calls" : "stop";
     case "length":
       return "length";
     case "content-filter":
@@ -61,12 +61,30 @@ function toUsageBlock(usage: {
   };
 }
 
+type ResultPart = {
+  type: string;
+  toolCallId?: string;
+  toolCall?: { toolCallId: string };
+  approved?: boolean;
+};
+
+function resolvedCallId(part: ResultPart): string | undefined {
+  switch (part.type) {
+    case "tool-result":
+    case "tool-error":
+    case "tool-output-denied":
+      return part.toolCallId;
+    case "tool-approval-response":
+      return part.approved ? undefined : part.toolCall?.toolCallId;
+  }
+}
+
 type CompletionResult = {
   text: string;
   toolCalls: Array<
     Pick<TypedToolCall<ToolSet>, "toolCallId" | "toolName"> & { input: unknown }
   >;
-  toolResults: Array<{ toolCallId: string }>;
+  content: ResultPart[];
   usage: Pick<
     LanguageModelUsage,
     "inputTokens" | "outputTokens" | "totalTokens"
@@ -86,7 +104,7 @@ export function toOpenAIChatCompletion(
 
   // Only calls the model is still waiting on: one with a result already ran server-side,
   // and one the loop walked away from (denial, tool error) is not answerable either.
-  const resolved = new Set(result.toolResults.map((r) => r.toolCallId));
+  const resolved = new Set(result.content.map(resolvedCallId));
   const finalCalls =
     result.finishReason === "tool-calls"
       ? result.toolCalls.filter((call) => !resolved.has(call.toolCallId))
@@ -117,7 +135,7 @@ export function toOpenAIChatCompletion(
           content: hasToolCalls ? result.text || null : result.text,
           ...(toolCalls ? { tool_calls: toolCalls } : {}),
         },
-        finish_reason: mapFinishReason(result.finishReason),
+        finish_reason: mapFinishReason(result.finishReason, hasToolCalls),
       },
     ],
     usage: toUsageBlock(result.usage),
@@ -157,6 +175,7 @@ export function toOpenAIChatCompletionStream<TOOLS extends ToolSet>(
     id: string;
     created: number;
     includeUsage?: boolean;
+    finalTextOnly?: boolean;
     heartbeatMs?: number;
   },
   onDone?: (result: {
@@ -165,7 +184,7 @@ export function toOpenAIChatCompletionStream<TOOLS extends ToolSet>(
   }) => void | Promise<void>,
   onCancel?: () => void,
 ): Response {
-  const { id, created, includeUsage } = opts;
+  const { id, created, includeUsage, finalTextOnly } = opts;
   const base = { id, object: "chat.completion.chunk" as const, created, model };
   // Buffered, never emitted on arrival: a later result means the server already ran it.
   const pending = new Map<string, PendingToolCall>();
@@ -205,6 +224,13 @@ export function toOpenAIChatCompletionStream<TOOLS extends ToolSet>(
         ],
       });
 
+      const emitText = (content: string) =>
+        emit({
+          ...base,
+          choices: [{ index: 0, delta: { content }, finish_reason: null }],
+        });
+
+      let stepText = "";
       let errored = false;
       let streamError: unknown;
       try {
@@ -223,17 +249,12 @@ export function toOpenAIChatCompletionStream<TOOLS extends ToolSet>(
             break;
           }
           switch (part.type) {
+            case "start-step":
+              stepText = "";
+              break;
             case "text-delta":
-              emit({
-                ...base,
-                choices: [
-                  {
-                    index: 0,
-                    delta: { content: part.text },
-                    finish_reason: null,
-                  },
-                ],
-              });
+              if (finalTextOnly) stepText += part.text;
+              else emitText(part.text);
               break;
             case "tool-input-start":
               pending.set(part.id, {
@@ -265,13 +286,19 @@ export function toOpenAIChatCompletionStream<TOOLS extends ToolSet>(
             case "tool-result":
             case "tool-error":
             case "tool-output-denied":
-              pending.delete(part.toolCallId);
+            case "tool-approval-response": {
+              const resolved = resolvedCallId(part);
+              if (resolved) pending.delete(resolved);
               break;
+            }
             case "finish": {
+              if (stepText) emitText(stepText);
               // Same rule as the non-streaming half: resolved, errored and denied calls
               // already left `pending`, so what remains is what the model awaits.
+              const calls =
+                part.finishReason === "tool-calls" ? [...pending.values()] : [];
               let index = 0;
-              for (const call of pending.values()) {
+              for (const call of calls) {
                 emit({
                   ...base,
                   choices: [
@@ -299,7 +326,10 @@ export function toOpenAIChatCompletionStream<TOOLS extends ToolSet>(
                   {
                     index: 0,
                     delta: {},
-                    finish_reason: mapFinishReason(part.finishReason),
+                    finish_reason: mapFinishReason(
+                      part.finishReason,
+                      calls.length > 0,
+                    ),
                   },
                 ],
               });

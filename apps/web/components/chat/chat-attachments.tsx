@@ -1,9 +1,20 @@
 "use client";
 
-import { FileTextIcon, LinkIcon, PaperclipIcon, XIcon } from "lucide-react";
+import {
+  FileTextIcon,
+  InfoIcon,
+  LinkIcon,
+  PaperclipIcon,
+  XIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/attachment-policy";
 
 export type ChatAttachment = {
@@ -11,6 +22,7 @@ export type ChatAttachment = {
   url: string;
   filename: string;
   mediaType: string;
+  notice?: string;
 };
 
 export function AttachmentView({
@@ -166,6 +178,21 @@ export function PendingAttachments({
         >
           <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="max-w-48 truncate">{attachment.filename}</span>
+          {attachment.notice && (
+            <Popover>
+              <PopoverTrigger
+                openOnHover
+                delay={0}
+                aria-label={`About ${attachment.filename}`}
+                className="cursor-help rounded text-warning"
+              >
+                <InfoIcon className="size-3.5" />
+              </PopoverTrigger>
+              <PopoverContent side="top" className="w-fit max-w-64 text-xs">
+                {attachment.notice}
+              </PopoverContent>
+            </Popover>
+          )}
           <button
             type="button"
             aria-label={`Remove ${attachment.filename}`}

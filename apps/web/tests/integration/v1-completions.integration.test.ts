@@ -671,6 +671,66 @@ describe("POST /v1/chat/completions against a scripted provider (requires Docker
     }
   });
 
+  it("asks the provider for the client's response_format, and refuses one it does not know", async () => {
+    const bodies: string[] = [];
+    handleCompletion = (body, res) => {
+      bodies.push(body);
+      streamingCompletion(['{"n":', "7}"])(body, res);
+    };
+    const ask = (response_format: unknown) =>
+      route.POST(
+        completionRequest({
+          model: agent.name,
+          messages: [{ role: "user", content: "hi" }],
+          stream: true,
+          response_format,
+        }),
+      );
+
+    const format = {
+      type: "json_schema",
+      json_schema: { name: "n", strict: true, schema: { type: "object" } },
+    };
+    const res = await ask(format);
+    expect(contentDeltas(parseSseFrames(await res.text())).join("")).toBe(
+      '{"n":7}',
+    );
+    expect(JSON.parse(bodies[0]).response_format).toEqual(format);
+
+    await (await ask({ type: "text" })).text();
+    expect(JSON.parse(bodies[1])).not.toHaveProperty("response_format");
+
+    expect((await ask({ type: "xml" })).status).toBe(400);
+    expect(bodies).toHaveLength(2);
+  });
+
+  it("ignores the client's own tools and says so on the run", async () => {
+    let sent = "";
+    handleCompletion = (body, res) => {
+      sent = body;
+      streamingCompletion(["ok"])(body, res);
+    };
+    const res = await route.POST(
+      completionRequest(
+        {
+          model: agent.name,
+          messages: [{ role: "user", content: "hi" }],
+          stream: true,
+          tools: [{ type: "function", function: { name: "client_tool" } }],
+        },
+        { "x-subject-id": "sends-tools" },
+      ),
+    );
+    await res.text();
+
+    expect(sent).not.toContain("client_tool");
+    await vi.waitFor(async () => {
+      const run = await latestRun();
+      expect(run.subjectId).toBe("sends-tools");
+      expect(run.warnings).toMatchObject([{ code: "client_tools_ignored" }]);
+    });
+  });
+
   describe("API keys", () => {
     const ask = { messages: [{ role: "user", content: "hi" }], stream: true };
 

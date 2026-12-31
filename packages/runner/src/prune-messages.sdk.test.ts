@@ -152,10 +152,13 @@ describe("buildPrepareStep — compaction against the real pruneMessages", () =>
   it("over the threshold, compacts the history without orphaning any tool call", async () => {
     const messages = conversation();
 
-    const prepareStep = buildPrepareStep({ model: "m" } as AgentRow);
-    const result = (await prepareStep({ messages } as unknown as Parameters<
-      ReturnType<typeof buildPrepareStep>
-    >[0])) as { messages?: ModelMessage[] };
+    const prepareStep = buildPrepareStep({ model: "m" } as AgentRow, {});
+    const result = (await prepareStep({
+      messages,
+      steps: [],
+    } as unknown as Parameters<ReturnType<typeof buildPrepareStep>>[0])) as {
+      messages?: ModelMessage[];
+    };
 
     expect(getContextLimit).toHaveBeenCalledWith("m");
     expect(result.messages).toBeDefined();

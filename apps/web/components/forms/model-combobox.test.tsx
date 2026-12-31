@@ -9,6 +9,7 @@ const models = ["test/a", "test/b"].map((id) => ({
   name: id,
   contextLength: 1000,
   promptPrice: null,
+  cachedPromptPrice: null,
   completionPrice: null,
 }));
 

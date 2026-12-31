@@ -20,7 +20,18 @@ import {
   subAgentToolName,
   tools,
 } from "@agentlathe/db";
-import { and, asc, desc, eq, gte, lte, ne, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  type Column,
+  desc,
+  eq,
+  gte,
+  lte,
+  ne,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import {
   assembleAgentEvaluation,
   assembleAgentUsage,
@@ -43,6 +54,16 @@ const runAggregates = {
   errors: sql<number>`(count(*) filter (where ${agentRuns.status} = 'error'))::int`,
   avgDurationMs: sql<number>`coalesce(avg(${agentRuns.durationMs}), 0)::int`,
   tokens: sql<number>`coalesce(sum(coalesce(${agentRuns.inputTokens}, 0) + coalesce(${agentRuns.outputTokens}, 0)), 0)::int`,
+};
+
+const unreported = (tokens: Column) =>
+  sql<number>`coalesce(sum(${tokens}) filter (where ${agentRuns.costUsd} is null), 0)::int`;
+
+const costAggregates = {
+  reportedCostUsd: sql<number | null>`sum(${agentRuns.costUsd})`,
+  unreportedInputTokens: unreported(agentRuns.inputTokens),
+  unreportedCachedInputTokens: unreported(agentRuns.cachedInputTokens),
+  unreportedOutputTokens: unreported(agentRuns.outputTokens),
 };
 
 const p50 = sql<number>`coalesce(percentile_cont(0.5) within group (order by ${agentRuns.durationMs}), 0)::int`;
@@ -120,9 +141,11 @@ const runTotalsSelect = (where: SQL | undefined) =>
   db
     .select({
       ...runAggregates,
+      ...costAggregates,
       p50DurationMs: p50,
       p95DurationMs: p95,
       inputTokens: sql<number>`coalesce(sum(${agentRuns.inputTokens}), 0)::int`,
+      cachedInputTokens: sql<number>`coalesce(sum(${agentRuns.cachedInputTokens}), 0)::int`,
       outputTokens: sql<number>`coalesce(sum(${agentRuns.outputTokens}), 0)::int`,
       approvalsRequested: sql<number>`coalesce(sum(${agentRuns.approvalsRequested}), 0)::int`,
       approvalsGranted: sql<number>`coalesce(sum(${agentRuns.approvalsGranted}), 0)::int`,
@@ -302,9 +325,11 @@ export async function getMetricsData(range: MetricsRange) {
         agentName: agents.name,
         model: agents.model,
         ...runAggregates,
+        ...costAggregates,
         p50DurationMs: p50,
         p95DurationMs: p95,
         inputTokens: sql<number>`coalesce(sum(${agentRuns.inputTokens}), 0)::int`,
+        cachedInputTokens: sql<number>`coalesce(sum(${agentRuns.cachedInputTokens}), 0)::int`,
         outputTokens: sql<number>`coalesce(sum(${agentRuns.outputTokens}), 0)::int`,
       })
       .from(agentRuns)

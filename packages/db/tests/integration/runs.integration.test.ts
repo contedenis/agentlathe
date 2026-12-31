@@ -313,6 +313,28 @@ describe("recordAgentRun / deleteExpiredAgentRuns (requires Docker)", () => {
     }
   });
 
+  it("opens at most DB_POOL_MAX connections, 10 unless it is a positive integer", async () => {
+    const { closePool, getPool } = await import("../../src/client");
+    try {
+      for (const [value, expected] of [
+        ["2", 2],
+        ["0", 10],
+        ["many", 10],
+      ] as const) {
+        await closePool();
+        process.env.DB_POOL_MAX = value;
+        const pool = getPool();
+        await Promise.all(
+          Array.from({ length: 12 }, () => pool.query("select pg_sleep(0.05)")),
+        );
+        expect(pool.totalCount).toBe(expected);
+      }
+    } finally {
+      delete process.env.DB_POOL_MAX;
+      await closePool();
+    }
+  });
+
   it("deletes transcripts older than the ttl and keeps recent ones", async () => {
     const { deleteExpiredTranscripts } = await import("../../src/runs");
     const agent = await makeAgent("ttl transcripts");

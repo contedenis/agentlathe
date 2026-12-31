@@ -1,6 +1,7 @@
 import { MAX_DOCUMENT_BYTES } from "@agentlathe/db/constants";
 
 export const MAX_ATTACHMENT_BYTES = MAX_DOCUMENT_BYTES;
+export const MAX_V1_REQUEST_BYTES = 50 * 1024 * 1024;
 export const MAX_ATTACHMENT_TEXT_CHARS = 200_000;
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
 

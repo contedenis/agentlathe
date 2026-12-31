@@ -135,7 +135,9 @@ export type AgentRunRecord = {
   steps?: number;
   toolCalls?: number;
   inputTokens?: number | null;
+  cachedInputTokens?: number | null;
   outputTokens?: number | null;
+  costUsd?: number | null;
   approvalsRequested?: number;
   approvalsGranted?: number;
   mcpFailures?: string[];

@@ -15,6 +15,7 @@ import {
 import { requireRole } from "@/lib/auth";
 import {
   applyApprovalAnswers,
+  isPaused,
   messagesToStore,
   userMessageFromClient,
 } from "@/lib/chat-activity";
@@ -90,6 +91,11 @@ export async function POST(
         : null;
   if (!message || !(await attachmentsBelongToChat(chat.id, message)))
     return Response.json({ error: "Invalid message." }, { status: 400 });
+  if (sent.role === "user" && !resending && isPaused(history.at(-1)))
+    return Response.json(
+      { error: "Approve or deny what the agent asked for first." },
+      { status: 409 },
+    );
   const earlier = resending ? history.slice(0, index) : history;
 
   const controller = startChatRun(chat.id);
@@ -98,8 +104,12 @@ export async function POST(
       { error: "The agent is still answering in this chat." },
       { status: 409 },
     );
-  const release = () => finishChatRun(chat.id, controller);
-  setTimeout(release, runTimeout().totalMs + 60_000).unref?.();
+  const release = () => {
+    clearTimeout(deadline);
+    finishChatRun(chat.id, controller);
+  };
+  const deadline = setTimeout(release, runTimeout().totalMs + 60_000);
+  deadline.unref?.();
 
   try {
     if (message.role === "user") {

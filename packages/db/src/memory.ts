@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte } from "drizzle-orm";
 import { db } from "./client";
 import {
   MEMORY_ENTRY_MAX_LENGTH,
@@ -132,11 +132,13 @@ export async function applyMemoryOps(
     runId = null,
     skipConflicts = false,
     expectedRevision,
+    entriesUnchangedSince,
   }: {
     author: MemoryAuthor;
     runId?: string | null;
     skipConflicts?: boolean;
     expectedRevision?: number;
+    entriesUnchangedSince?: number;
   },
 ): Promise<{ revision: number; chars: number; skipped: string[] }> {
   return db.transaction(async (tx) => {
@@ -173,6 +175,30 @@ export async function applyMemoryOps(
         "stale",
         "The memory changed since this was prepared.",
       );
+    const touched = ops.flatMap((op) => (op.op === "add" ? [] : [op.shortId]));
+    if (entriesUnchangedSince !== undefined && touched.length > 0) {
+      const [newer] = await tx
+        .select({ id: memoryEntryVersions.id })
+        .from(memoryEntryVersions)
+        .innerJoin(
+          memoryEntries,
+          eq(memoryEntries.id, memoryEntryVersions.entryId),
+        )
+        .where(
+          and(
+            eq(memoryEntries.storeId, storeId),
+            eq(memoryEntries.partitionKey, partitionKey),
+            inArray(memoryEntries.shortId, touched),
+            gt(memoryEntryVersions.revision, entriesUnchangedSince),
+          ),
+        )
+        .limit(1);
+      if (newer)
+        throw new MemoryWriteError(
+          "stale",
+          "The entry changed since this was prepared.",
+        );
+    }
 
     if (skipConflicts && runId) {
       const [committed] = await tx
@@ -512,41 +538,27 @@ export async function decideMemoryProposal(
   ) => ({ status, reason, partitionKey: proposal.partitionKey });
   if (!approve) return decided("rejected");
 
-  const reopen = (
-    values: Partial<typeof memoryProposals.$inferInsert> = {
-      status: "pending",
-      decidedAt: null,
-    },
-  ) =>
+  const amend = (values: Partial<typeof memoryProposals.$inferInsert>) =>
     db
       .update(memoryProposals)
       .set(values)
       .where(eq(memoryProposals.id, proposalId));
+  const rejectAsChanged = async () => {
+    const reason =
+      "The entry changed after the run proposed this, so it was not applied.";
+    await amend({ status: "rejected", reason });
+    return decided("rejected", reason);
+  };
 
   let op: MemoryOp;
   if (proposal.op === "add")
     op = { op: "add", content: proposal.content ?? "" };
   else {
     const [entry] = await db
-      .select({
-        shortId: memoryEntries.shortId,
-        revision: sql<number>`max(${memoryEntryVersions.revision})`.mapWith(
-          Number,
-        ),
-      })
+      .select({ shortId: memoryEntries.shortId })
       .from(memoryEntries)
-      .innerJoin(
-        memoryEntryVersions,
-        eq(memoryEntryVersions.entryId, memoryEntries.id),
-      )
-      .where(eq(memoryEntries.id, proposal.entryId ?? ""))
-      .groupBy(memoryEntries.shortId);
-    if (!entry || entry.revision > proposal.baseRevision) {
-      const reason =
-        "The entry changed after the run proposed this, so it was not applied.";
-      await reopen({ status: "rejected", reason });
-      return decided("rejected", reason);
-    }
+      .where(eq(memoryEntries.id, proposal.entryId ?? ""));
+    if (!entry) return rejectAsChanged();
     op =
       proposal.op === "update"
         ? {
@@ -560,9 +572,12 @@ export async function decideMemoryProposal(
     await applyMemoryOps(storeId, proposal.partitionKey, [op], {
       author: "agent",
       runId: proposal.runId,
+      entriesUnchangedSince: proposal.baseRevision,
     });
   } catch (err) {
-    await reopen();
+    if (err instanceof MemoryWriteError && err.code === "stale")
+      return rejectAsChanged();
+    await amend({ status: "pending", decidedAt: null });
     throw err;
   }
   return decided("approved");

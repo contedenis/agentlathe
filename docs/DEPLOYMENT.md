@@ -81,6 +81,8 @@ The [`Dockerfile`](../Dockerfile) builds one image, its `runner` target: the Nex
 
 **Database statements are stopped after 60 seconds.** `DB_STATEMENT_TIMEOUT_SECONDS` is how long one statement may run before Postgres cancels it, so a stuck query fails instead of holding a connection of the pool; `0` sends no limit and leaves the server's own. It applies to the app's connections, not to migrations. Compose reads it from `.env`.
 
+**Each process keeps up to 10 connections to Postgres.** `DB_POOL_MAX` changes it: raise it if many people use the instance at once, and keep the sum over all replicas under the server's `max_connections` (100 by default in Postgres). A request that finds no free connection waits up to 30 seconds and then fails. Compose reads it from `.env`.
+
 **Runs are stopped after 30 minutes.** `RUN_TIMEOUT_SECONDS` is how long a run may take before it is stopped and recorded as failed, 1800 by default; raise it for agents that legitimately run longer. Compose reads it from `.env`.
 
 **An endpoint that reports no context sizes needs `CONTEXT_LIMIT_FALLBACK`.** It is the context size, in tokens, assumed for a model whose size is not known (Ollama, LiteLLM, vLLM), 128,000 by default. Set it to your smallest such model's context, or long conversations on it end in a provider error, or lose their beginning without one, instead of being trimmed. **Ollama does the second**: it loads a model with a context of its own choosing, 4,096 tokens in our check, and drops what does not fit without saying so. Start it with `OLLAMA_CONTEXT_LENGTH` and give `CONTEXT_LIMIT_FALLBACK` the same value. Compose reads it from `.env`.
@@ -96,7 +98,7 @@ Chat Completions is the only format it speaks, because nearly every provider ser
 | Agents, tools, streaming, token counts | Yes | Yes, if the endpoint supports tool calls and `stream_options` |
 | Builder, grouping notes, memory compaction | Yes | Yes, with a model able to follow a JSON format |
 | **Metrics**: runs, latency, errors, tokens, tool use | Yes | Yes |
-| **Metrics**: estimated cost | Yes | With a listed provider (below), or if its `/models` publishes prices the way OpenRouter does; otherwise it says "no published price" |
+| **Metrics**: cost | Yes, the real one | Estimated with a listed provider (below), or if its `/models` publishes prices the way OpenRouter does; otherwise it says "no published price" |
 | Context size of each model | Yes | With a listed provider, or if its `/models` publishes `context_length`; otherwise one value for all: `CONTEXT_LIMIT_FALLBACK` |
 | Images | Sent only to models that read them | Sent to every model, except those that a listed provider or its `/models` says do not read them |
 | PDFs | Sent whole to models that read files, as their text to the rest | Sent whole to models that read them with OpenAI, or if its `/models` says so; otherwise as their text, without images or layout |
@@ -165,7 +167,7 @@ Uploaded documents are indexed by the app itself: extracted, split and embedded 
 - **Every replica must use the same `EMBEDDING_MODEL`.** Each process re-embeds any document indexed with a model other than its own, so two values keep re-embedding each other's documents. Changing it on purpose re-embeds every document once, reusing the stored text; until a document is done, search does not find it.
 - **Several replicas are fine.** Documents are claimed in Postgres like schedules, so two processes never index the same one.
 - **Processing outside the upload needs the scheduler.** A document is processed right after its upload. Retries (up to three attempts, two minutes apart), documents interrupted by a restart and the re-embedding after a model change are picked up by the scheduler tick, or by the next upload or retry, which processes whatever is due; with `SCHEDULER_ENABLED=false` on every process, they wait for one of those. On `SIGTERM` with the scheduler on and `NEXT_MANUAL_SIG_HANDLE` set (the image sets it), the process gives back the documents it was indexing without spending an attempt; otherwise another process takes them over after 10 minutes.
-- **Uploads are up to 20 MiB.** A proxy in front of the app must accept request bodies a little larger than that, for the multipart overhead: `client_max_body_size 25m` in nginx, whose default is 1 MB.
+- **Uploads are up to 20 MiB.** A proxy in front of the app must accept request bodies of up to 50 MB, which is what `/v1` takes with files in base64: `client_max_body_size 50m` in nginx, whose default is 1 MB.
 
 ## Attachment storage
 

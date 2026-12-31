@@ -32,6 +32,7 @@ const models = ["vendor/model-a", "vendor/model-b"].map((id) => ({
   name: id,
   contextLength: 128_000,
   promptPrice: null,
+  cachedPromptPrice: null,
   completionPrice: null,
 }));
 
@@ -40,6 +41,7 @@ const judgeModels = ["typesafe/jev-1.13", "typesafe/jev-1.16"].map((id) => ({
   name: id,
   contextLength: 262_144,
   promptPrice: null,
+  cachedPromptPrice: null,
   completionPrice: null,
 }));
 

@@ -1,6 +1,31 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { AttachmentView } from "./chat-attachments";
+import { AttachmentView, PendingAttachments } from "./chat-attachments";
+
+describe("PendingAttachments", () => {
+  it("tells, from an icon by the name, what the agent will not get of a file", async () => {
+    const user = userEvent.setup();
+    const file = { url: "/f", mediaType: "text/plain" };
+    render(
+      <PendingAttachments
+        attachments={[
+          { ...file, id: "1", filename: "short.txt" },
+          { ...file, id: "2", filename: "long.txt", notice: "Too long." },
+        ]}
+        onRemove={() => {}}
+      />,
+    );
+    const [short, long] = screen.getAllByRole("listitem");
+    expect(within(short).queryByRole("button", { name: /About/ })).toBeNull();
+    expect(screen.queryByText("Too long.")).toBeNull();
+
+    await user.click(
+      within(long).getByRole("button", { name: "About long.txt" }),
+    );
+    expect(await screen.findByText("Too long.")).toBeVisible();
+  });
+});
 
 describe("AttachmentView", () => {
   it("loads an image only from this server", () => {

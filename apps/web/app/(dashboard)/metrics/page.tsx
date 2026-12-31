@@ -15,7 +15,13 @@ import { TrackingSettings } from "@/components/tracking-settings";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TableCell, TableHead, TableRow } from "@/components/ui/table";
-import { compact, fmt, formatCost, formatDuration } from "@/lib/format";
+import {
+  compact,
+  fmt,
+  formatCost,
+  formatDuration,
+  tokenSplit,
+} from "@/lib/format";
 import {
   buildChartPoints,
   type EvaluationSummary,
@@ -28,8 +34,10 @@ import {
   rangeHref,
 } from "@/lib/metrics-range";
 import {
-  estimateCostUsd,
+  costSource,
+  costUsd,
   getProviderModels,
+  isCostPartial,
   PRICE_SOURCE,
 } from "@/lib/provider-models";
 import { getMetricsData } from "@/lib/queries-metrics";
@@ -89,12 +97,7 @@ export default async function MetricsPage({
   );
 
   const totalCost = byAgent.reduce<number | null>((sum, row) => {
-    const cost = estimateCostUsd(
-      models,
-      row.model,
-      row.inputTokens,
-      row.outputTokens,
-    );
+    const cost = costUsd(models, row.model, row);
     if (cost === null) return sum;
     return (sum ?? 0) + cost;
   }, null);
@@ -173,8 +176,8 @@ export default async function MetricsPage({
             <Stat
               label="Tokens"
               value={compact(totals.tokens)}
-              sub={`${compact(totals.inputTokens)} in · ${compact(totals.outputTokens)} out`}
-              hint="Input includes the system prompt, the skills and the definition of every plugged-in tool, repeated on every step of the agent."
+              sub={tokenSplit(totals)}
+              hint="Input includes the system prompt, the skills and the definition of every plugged-in tool, repeated on every step of the agent. Cached is the part of it the provider had already read, which most charge less for."
             />
             <Stat
               label="Cost"
@@ -182,7 +185,7 @@ export default async function MetricsPage({
               sub={
                 totalCost === null
                   ? "no published price"
-                  : `estimated with ${PRICE_SOURCE}`
+                  : costSource(models, byAgent)
               }
             />
           </div>
@@ -355,9 +358,10 @@ export default async function MetricsPage({
                     <TableHead>
                       <MetricHint label="Cost">
                         <span>
-                          Estimated with {PRICE_SOURCE} for the agent's model.
-                          If the model has no price there, it shows a dash
-                          instead of inventing a number.
+                          What the provider reported for each run. For the runs
+                          it reported nothing for, an estimate with{" "}
+                          {PRICE_SOURCE} for the agent's model, or a dash if the
+                          model has no price there.
                         </span>
                       </MetricHint>
                     </TableHead>
@@ -442,16 +446,11 @@ export default async function MetricsPage({
                       <PassRateCell stats={evaluation.byAgent[row.agentId]} />
                     </TableCell>
                     <TableCell>
-                      {formatCost(
-                        estimateCostUsd(
-                          models,
-                          row.model,
-                          row.inputTokens,
-                          row.outputTokens,
-                        ),
-                      )}
+                      {formatCost(costUsd(models, row.model, row))}
                       <div className="text-[11px] text-muted-foreground">
                         {compact(row.inputTokens + row.outputTokens)} tokens
+                        {isCostPartial(models, row.model, row) &&
+                          " · some runs have no price"}
                       </div>
                     </TableCell>
                     <TableCell>

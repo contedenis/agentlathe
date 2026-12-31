@@ -62,6 +62,24 @@ describe("POST /v1/chat/completions — a run is recorded at most once", () => {
   });
 });
 
+describe("POST /v1/chat/completions — the request size", () => {
+  it("refuses a request proxy.ts would cut, and says why", async () => {
+    generate.mockClear();
+
+    const res = await POST(
+      new Request("http://localhost/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-length": String(50 * 1024 * 1024 + 1) },
+        body: '{"model":"agent","messages":[{"role":"us',
+      }),
+    );
+
+    expect(res.status).toBe(413);
+    expect((await res.json()).error.message).toContain("50 MB");
+    expect(generate).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /v1/chat/completions — the run timeout", () => {
   const post = (streamed: boolean) =>
     POST(

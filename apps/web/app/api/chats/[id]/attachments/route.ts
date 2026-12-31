@@ -1,7 +1,11 @@
 import { getInputModalities, loadActiveAgent } from "@agentlathe/runner";
 import { isUuid } from "@/lib/api-helpers";
 import { deliveryFor } from "@/lib/attachment-policy";
-import { readUpload, saveChatAttachment } from "@/lib/attachments";
+import {
+  deliveryNotice,
+  readUpload,
+  saveChatAttachment,
+} from "@/lib/attachments";
 import { requireRole } from "@/lib/auth";
 import { getChat } from "@/lib/chats";
 import { chatAgentIdsFor } from "@/lib/queries-groups";
@@ -31,17 +35,19 @@ export async function POST(
   const upload = await readUpload(req);
   if ("error" in upload) return upload.error;
 
+  const modalities = await getInputModalities(agent.model);
   if (
     upload.kind === "image" &&
-    deliveryFor("image", await getInputModalities(agent.model)) ===
-      "unsupported"
+    deliveryFor("image", modalities) === "unsupported"
   )
     return Response.json(
       { error: "This agent's model cannot read images." },
       { status: 415 },
     );
 
-  return Response.json(await saveChatAttachment(chat.id, upload.file), {
-    status: 201,
-  });
+  const [saved, notice] = await Promise.all([
+    saveChatAttachment(chat.id, upload.file),
+    deliveryNotice(upload.file, modalities),
+  ]);
+  return Response.json({ ...saved, notice }, { status: 201 });
 }

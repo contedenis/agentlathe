@@ -37,7 +37,9 @@ export type AgentRunStats = {
   steps: number;
   toolCalls: number;
   inputTokens: number | null;
+  cachedInputTokens: number | null;
   outputTokens: number | null;
+  costUsd: number | null;
   approvalsRequested: number;
   approvalsGranted: number;
   calls: AgentRunCallRecord[];
@@ -52,7 +54,9 @@ export function emptyRunStats(): AgentRunStats {
     steps: 0,
     toolCalls: 0,
     inputTokens: null,
+    cachedInputTokens: null,
     outputTokens: null,
+    costUsd: null,
     approvalsRequested: 0,
     approvalsGranted: 0,
     calls: [],
@@ -73,8 +77,13 @@ export function addChildRunStats(
   target.toolCalls += child.toolCalls;
   if (child.inputTokens !== null)
     target.inputTokens = (target.inputTokens ?? 0) + child.inputTokens;
+  if (child.cachedInputTokens !== null)
+    target.cachedInputTokens =
+      (target.cachedInputTokens ?? 0) + child.cachedInputTokens;
   if (child.outputTokens !== null)
     target.outputTokens = (target.outputTokens ?? 0) + child.outputTokens;
+  if (child.costUsd !== null)
+    target.costUsd = (target.costUsd ?? 0) + child.costUsd;
   target.mcpFailures.push(...child.mcpFailures);
   for (const warning of child.warnings)
     if (!target.warnings.some((known) => known.message === warning.message))
@@ -112,7 +121,12 @@ type ToolExecutionEndEvent = {
 };
 
 type StepEndEvent = {
-  usage: { inputTokens?: number; outputTokens?: number };
+  usage: {
+    inputTokens?: number;
+    inputTokenDetails?: { cacheReadTokens?: number };
+    outputTokens?: number;
+    raw?: unknown;
+  };
   content: Array<{
     type: string;
     toolName?: string;
@@ -123,6 +137,21 @@ type StepEndEvent = {
     toolCall?: { toolCallId: string; toolName: string; input?: unknown };
   }>;
 };
+
+type ReportedUsage = {
+  cost?: unknown;
+  is_byok?: unknown;
+  cost_details?: { upstream_inference_cost?: unknown } | null;
+};
+
+function reportedCostUsd(raw: unknown): number | null {
+  const usage = (raw ?? {}) as ReportedUsage;
+  if (typeof usage.cost !== "number") return null;
+  const upstream = usage.cost_details?.upstream_inference_cost;
+  return usage.is_byok === true && typeof upstream === "number"
+    ? usage.cost + upstream
+    : usage.cost;
+}
 
 export function createRunStatsCollector(toolKinds: Map<string, ToolKind>) {
   const stats = emptyRunStats();
@@ -150,8 +179,13 @@ export function createRunStatsCollector(toolKinds: Map<string, ToolKind>) {
     stats.steps += 1;
     if (step.usage.inputTokens !== undefined)
       stats.inputTokens = (stats.inputTokens ?? 0) + step.usage.inputTokens;
+    const cached = step.usage.inputTokenDetails?.cacheReadTokens;
+    if (cached !== undefined)
+      stats.cachedInputTokens = (stats.cachedInputTokens ?? 0) + cached;
     if (step.usage.outputTokens !== undefined)
       stats.outputTokens = (stats.outputTokens ?? 0) + step.usage.outputTokens;
+    const cost = reportedCostUsd(step.usage.raw);
+    if (cost !== null) stats.costUsd = (stats.costUsd ?? 0) + cost;
     for (const part of step.content) {
       if (part.type === "tool-approval-request" && !part.isAutomatic)
         stats.approvalsRequested += 1;

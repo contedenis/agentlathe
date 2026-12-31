@@ -13,6 +13,7 @@ import type { AgentRow } from "./loaders";
 import { type AgentRunStats, deniedApprovalCalls } from "./recording";
 import type { Replay } from "./replay";
 import { buildAgentRuntime } from "./runtime";
+import { closeUnfinishedTools } from "./unfinished-tools";
 
 export type ToolActivity = { kind: string; name?: string };
 
@@ -178,9 +179,10 @@ export async function streamAgentForUI(
       once: true,
     });
 
+    const closed = closeUnfinishedTools(messages);
     const agentStream = await createAgentUIStream({
       agent: runtime,
-      uiMessages: prepareMessages ? await prepareMessages(messages) : messages,
+      uiMessages: prepareMessages ? await prepareMessages(closed) : closed,
       abortSignal: abortSignal
         ? AbortSignal.any([abortSignal, timeout])
         : timeout,

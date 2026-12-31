@@ -151,6 +151,7 @@ describe("metrics queries (requires Docker)", () => {
         source: "dashboard",
         durationMs: 120,
         inputTokens: 100,
+        cachedInputTokens: 60,
         outputTokens: 50,
         status: "ok",
       })
@@ -163,6 +164,7 @@ describe("metrics queries (requires Docker)", () => {
         source: "v1",
         durationMs: 200,
         inputTokens: 200,
+        costUsd: 0.25,
         outputTokens: 100,
         status: "ok",
         approvalsRequested: 2,
@@ -261,6 +263,13 @@ describe("metrics queries (requires Docker)", () => {
     expect(data.totals.runs).toBe(4);
     expect(data.totals.errors).toBe(1);
     expect(data.totals.tokens).toBe(485);
+    expect(data.totals.cachedInputTokens).toBe(60);
+    expect(data.totals).toMatchObject({
+      reportedCostUsd: 0.25,
+      unreportedInputTokens: 125,
+      unreportedCachedInputTokens: 60,
+      unreportedOutputTokens: 60,
+    });
   });
 
   it("getMetricsData byAgent reports configured/unused capabilities keyed by the derived name join", async () => {

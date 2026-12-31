@@ -17,6 +17,7 @@ import {
   deliveryFor,
   kindOf,
   MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENT_TEXT_CHARS,
   MAX_ATTACHMENTS_PER_MESSAGE,
   sniffAttachment,
 } from "@/lib/attachment-policy";
@@ -184,6 +185,36 @@ export type Delivered =
   | { type: "file"; mediaType: string; filename: string; bytes: Uint8Array }
   | { type: "text"; text: string };
 
+async function textOf(file: AttachmentFile): Promise<string> {
+  const { text } = await extractDocument(
+    file.bytes,
+    file.mediaType === "application/pdf"
+      ? "application/pdf"
+      : file.mediaType === "text/markdown"
+        ? "text/markdown"
+        : "text/plain",
+  );
+  return text;
+}
+
+const messageOf = (err: unknown) =>
+  err instanceof Error ? err.message : String(err);
+
+export async function deliveryNotice(
+  file: AttachmentFile,
+  modalities: string[] | null,
+): Promise<string | undefined> {
+  if (deliveryFor(kindOf(file.mediaType), modalities) !== "text") return;
+  try {
+    const { length } = await textOf(file);
+    if (length <= MAX_ATTACHMENT_TEXT_CHARS) return;
+    const share = Math.floor((100 * MAX_ATTACHMENT_TEXT_CHARS) / length);
+    return `Too long: the agent gets only the first ${share || "<1"}% of its text.`;
+  } catch (err) {
+    return `The agent cannot read it: ${messageOf(err)}`;
+  }
+}
+
 export async function deliver(
   file: AttachmentFile,
   modalities: string[] | null,
@@ -197,19 +228,14 @@ export async function deliver(
       text: `[The person attached the image "${file.filename}", but this model cannot read images.]`,
     };
   try {
-    const { text } = await extractDocument(
-      file.bytes,
-      file.mediaType === "application/pdf"
-        ? "application/pdf"
-        : file.mediaType === "text/markdown"
-          ? "text/markdown"
-          : "text/plain",
-    );
-    return { type: "text", text: attachedText(file.filename, text) };
+    return {
+      type: "text",
+      text: attachedText(file.filename, await textOf(file)),
+    };
   } catch (err) {
     return {
       type: "text",
-      text: `[Attached file "${file.filename}" could not be read: ${err instanceof Error ? err.message : String(err)}]`,
+      text: `[Attached file "${file.filename}" could not be read: ${messageOf(err)}]`,
     };
   }
 }

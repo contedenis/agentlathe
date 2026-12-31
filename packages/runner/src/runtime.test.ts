@@ -3,7 +3,7 @@ import type { AgentRow } from "./loaders";
 
 vi.mock("./helpers", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./helpers")>();
-  return { ...actual, getContextLimit: vi.fn(), estimateTokens: vi.fn() };
+  return { ...actual, getContextLimit: vi.fn() };
 });
 vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
@@ -42,10 +42,12 @@ import {
   createAgentUIStream,
   pruneMessages,
   type Tool,
+  tool,
   type UIMessage,
 } from "ai";
+import { z } from "zod";
 import { buildDashboardToolApproval } from "./approval";
-import { estimateTokens, getContextLimit } from "./helpers";
+import { getContextLimit } from "./helpers";
 import { loadSkills, type SkillRow } from "./loaders";
 import { loadMemory } from "./memory";
 import { type AgentRunStats, emptyRunStats } from "./recording";
@@ -82,7 +84,7 @@ const agentRow = {
 } as AgentRow;
 
 const stepOptions = (messages: unknown) =>
-  ({ messages }) as unknown as Parameters<
+  ({ messages, steps: [] }) as unknown as Parameters<
     ReturnType<typeof buildPrepareStep>
   >[0];
 
@@ -93,14 +95,13 @@ beforeEach(() => {
 describe("buildPrepareStep — compaction", () => {
   it("above 80% of the limit, prunes with pruneMessages and returns { messages: pruned }", async () => {
     vi.mocked(getContextLimit).mockResolvedValue(1000);
-    vi.mocked(estimateTokens).mockReturnValue(801);
     const pruned = [{ role: "user", content: "kept" }];
     vi.mocked(pruneMessages).mockReturnValue(
       pruned as unknown as ReturnType<typeof pruneMessages>,
     );
 
-    const prepareStep = buildPrepareStep(agent);
-    const messages = [{ role: "user", content: "x" }];
+    const prepareStep = buildPrepareStep(agent, {});
+    const messages = [{ role: "user", content: "x".repeat(3200) }];
     const result = await prepareStep(stepOptions(messages));
 
     expect(pruneMessages).toHaveBeenCalledWith({
@@ -112,25 +113,53 @@ describe("buildPrepareStep — compaction", () => {
 
   it("counts the instructions too, where always-read documents live", async () => {
     vi.mocked(getContextLimit).mockResolvedValue(1000);
-    vi.mocked(estimateTokens).mockReturnValue(10);
 
-    const messages = [{ role: "user", content: "x" }];
-    await buildPrepareStep(agent)({
-      ...stepOptions(messages),
-      instructions: "long reference documents",
+    await buildPrepareStep(
+      agent,
+      {},
+    )({
+      ...stepOptions([{ role: "user", content: "x" }]),
+      instructions: "x".repeat(3200),
     });
 
-    expect(estimateTokens).toHaveBeenCalledWith([
-      "long reference documents",
-      messages,
-    ]);
+    expect(pruneMessages).toHaveBeenCalled();
+  });
+
+  it("counts the definitions of the tools, which every request carries", async () => {
+    vi.mocked(getContextLimit).mockResolvedValue(1000);
+    const lookup = tool({
+      description: "x".repeat(3200),
+      inputSchema: z.object({ city: z.string() }),
+    });
+
+    await buildPrepareStep(agent, { lookup })(
+      stepOptions([{ role: "user", content: "x" }]),
+    );
+
+    expect(pruneMessages).toHaveBeenCalled();
+  });
+
+  it("goes by the tokens the provider reported for the previous step", async () => {
+    vi.mocked(getContextLimit).mockResolvedValue(1000);
+    const after = (inputTokens: number) =>
+      buildPrepareStep(
+        agent,
+        {},
+      )({
+        ...stepOptions([{ role: "user", content: "x".repeat(4000) }]),
+        steps: [{ usage: { inputTokens }, response: { messages: [] } }],
+      } as unknown as Parameters<ReturnType<typeof buildPrepareStep>>[0]);
+
+    await after(700);
+    expect(pruneMessages).not.toHaveBeenCalled();
+    await after(900);
+    expect(pruneMessages).toHaveBeenCalled();
   });
 
   it("below the threshold, returns {} and does NOT prune", async () => {
     vi.mocked(getContextLimit).mockResolvedValue(1000);
-    vi.mocked(estimateTokens).mockReturnValue(799);
 
-    const prepareStep = buildPrepareStep(agent);
+    const prepareStep = buildPrepareStep(agent, {});
     const result = await prepareStep(
       stepOptions([{ role: "user", content: "x" }]),
     );

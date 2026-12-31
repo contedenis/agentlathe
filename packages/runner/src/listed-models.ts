@@ -23,6 +23,7 @@ export const LISTED_PROVIDER: string | undefined = URL.canParse(
 
 export type ListedModel = {
   promptPrice: number | null;
+  cachedPromptPrice: number | null;
   completionPrice: number | null;
   contextLength: number | null;
   inputModalities: string[] | null;
@@ -31,6 +32,7 @@ export type ListedModel = {
 type ListEntry = {
   litellm_provider?: string;
   input_cost_per_token?: unknown;
+  cache_read_input_token_cost?: unknown;
   output_cost_per_token?: unknown;
   max_input_tokens?: unknown;
   supports_vision?: unknown;
@@ -61,6 +63,7 @@ async function fetchList(provider: string): Promise<Map<string, ListedModel>> {
     if (entry.litellm_provider !== provider) continue;
     models.set(name.startsWith(prefix) ? name.slice(prefix.length) : name, {
       promptPrice: price(entry.input_cost_per_token),
+      cachedPromptPrice: price(entry.cache_read_input_token_cost),
       completionPrice: price(entry.output_cost_per_token),
       contextLength:
         typeof entry.max_input_tokens === "number" && entry.max_input_tokens > 0

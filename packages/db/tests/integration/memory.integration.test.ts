@@ -7,7 +7,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "../../src/schema";
 
 const migrationsFolder = fileURLToPath(
@@ -391,6 +391,70 @@ describe("memory writes and snapshots (requires Docker)", () => {
       "agent",
     ]);
   });
+
+  it("does not overwrite a change made while a proposal was being approved", async () => {
+    const store = await makeStore("custom");
+    const {
+      applyMemoryOps,
+      decideMemoryProposal,
+      proposeMemoryOps,
+      readPartition,
+    } = memory;
+    await applyMemoryOps(
+      store.id,
+      "team",
+      [{ op: "add", content: "Deploys on Fridays." }],
+      { author: "human" },
+    );
+    await proposeMemoryOps(
+      store.id,
+      "team",
+      1,
+      [{ op: "update", shortId: "c1", content: "Deploys on Thursdays." }],
+      null,
+    );
+    const [proposal] = await db
+      .select()
+      .from(schema.memoryProposals)
+      .where(eq(schema.memoryProposals.storeId, store.id));
+    const partition = and(
+      eq(schema.memoryPartitions.storeId, store.id),
+      eq(schema.memoryPartitions.partitionKey, "team"),
+    );
+
+    let decision: ReturnType<typeof decideMemoryProposal> | undefined;
+    await db.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(schema.memoryPartitions)
+        .where(partition)
+        .for("update");
+      decision = decideMemoryProposal(store.id, proposal.id, true);
+      await vi.waitFor(async () => {
+        const { rows } = await pool.query(
+          "select 1 from pg_locks where not granted",
+        );
+        expect(rows).not.toHaveLength(0);
+      });
+      await tx.insert(schema.memoryEntryVersions).values({
+        entryId: proposal.entryId as string,
+        revision: 2,
+        op: "update",
+        content: "Never deploys.",
+        author: "human",
+      });
+      await tx
+        .update(schema.memoryPartitions)
+        .set({ revision: 2 })
+        .where(partition);
+    });
+
+    await expect(decision).resolves.toMatchObject({ status: "rejected" });
+    expect(contents((await readPartition(store.id, "team")).entries)).toEqual([
+      "c1: Never deploys.",
+    ]);
+  });
+
   it("applies a proposal once when it is approved twice at the same time, and reopens it when it does not fit", async () => {
     const store = await makeStore("agent", 30);
     const { decideMemoryProposal, proposeMemoryOps, readPartition } = memory;

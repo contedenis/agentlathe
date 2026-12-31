@@ -70,13 +70,17 @@ function awaitsApproval(part: Part): boolean {
   return isToolUIPart(part) && part.state === "approval-requested";
 }
 
+export function isPaused(message: UIMessage | undefined): boolean {
+  return message?.parts.some(awaitsApproval) ?? false;
+}
+
 export function messagesToStore(
   messages: UIMessage[],
   describe: DescribeTool,
   { reasoning = false }: { reasoning?: boolean } = {},
 ): UIMessage[] {
   return messages.map((message) =>
-    message.parts.some(awaitsApproval)
+    isPaused(message)
       ? message
       : {
           ...message,

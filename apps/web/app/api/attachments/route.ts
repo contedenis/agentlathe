@@ -1,7 +1,7 @@
 import { getInputModalities, loadActiveAgent } from "@agentlathe/runner";
 import { isUuid } from "@/lib/api-helpers";
 import { blobUrl, deliveryFor } from "@/lib/attachment-policy";
-import { readUpload, saveBlob } from "@/lib/attachments";
+import { deliveryNotice, readUpload, saveBlob } from "@/lib/attachments";
 import { requireRole } from "@/lib/auth";
 
 export async function POST(req: Request) {
@@ -12,27 +12,34 @@ export async function POST(req: Request) {
   if ("error" in upload) return upload.error;
 
   const agentId = upload.form.get("agentId");
+  const draftModel = upload.form.get("draftModel");
+  const model =
+    typeof draftModel === "string" && draftModel
+      ? draftModel
+      : typeof agentId === "string" && isUuid(agentId)
+        ? (await loadActiveAgent(agentId))?.model
+        : undefined;
+  const modalities = model ? await getInputModalities(model) : null;
   if (
     upload.kind === "image" &&
-    typeof agentId === "string" &&
-    isUuid(agentId)
-  ) {
-    const agent = await loadActiveAgent(agentId);
-    const modalities = agent ? await getInputModalities(agent.model) : null;
-    if (deliveryFor("image", modalities) === "unsupported")
-      return Response.json(
-        { error: "This agent's model cannot read images." },
-        { status: 415 },
-      );
-  }
+    deliveryFor("image", modalities) === "unsupported"
+  )
+    return Response.json(
+      { error: "This agent's model cannot read images." },
+      { status: 415 },
+    );
 
-  const sha256 = await saveBlob(upload.file);
+  const [sha256, notice] = await Promise.all([
+    saveBlob(upload.file),
+    deliveryNotice(upload.file, modalities),
+  ]);
   return Response.json(
     {
       id: sha256,
       url: blobUrl(sha256),
       filename: upload.file.filename,
       mediaType: upload.file.mediaType,
+      notice,
     },
     { status: 201 },
   );

@@ -111,19 +111,47 @@ describe("createRunStatsCollector — one producer for every transport", () => {
   it("steps accumulate counts and token usage", () => {
     const collector = createRunStatsCollector(toolKinds);
     hooksOf(collector).onStepEnd({
-      usage: { inputTokens: 100, outputTokens: 20 },
+      usage: {
+        inputTokens: 100,
+        inputTokenDetails: { cacheReadTokens: 0 },
+        outputTokens: 20,
+      },
       content: [],
     });
     hooksOf(collector).onStepEnd({
-      usage: { inputTokens: 50, outputTokens: 5 },
+      usage: {
+        inputTokens: 50,
+        inputTokenDetails: { cacheReadTokens: 40 },
+        outputTokens: 5,
+      },
       content: [],
     });
 
     expect(collector.snapshot()).toMatchObject({
       steps: 2,
       inputTokens: 150,
+      cachedInputTokens: 40,
       outputTokens: 25,
     });
+  });
+
+  it("adds up the cost the provider reports, with what the person pays upstream on their own key", () => {
+    const collector = createRunStatsCollector(toolKinds);
+    const step = (raw: object) =>
+      hooksOf(collector).onStepEnd({ usage: { raw }, content: [] });
+    step({
+      cost: 0.25,
+      is_byok: false,
+      cost_details: { upstream_inference_cost: 0.25 },
+    });
+    step({
+      cost: 0.05,
+      is_byok: true,
+      cost_details: { upstream_inference_cost: 1 },
+    });
+    step({ cost: { total_cost: 9 } });
+
+    expect(collector.snapshot().costUsd).toBeCloseTo(1.3);
   });
 
   it("tokens stay null when the provider reports no usage", () => {
@@ -132,7 +160,9 @@ describe("createRunStatsCollector — one producer for every transport", () => {
 
     expect(collector.snapshot()).toMatchObject({
       inputTokens: null,
+      cachedInputTokens: null,
       outputTokens: null,
+      costUsd: null,
     });
   });
 
@@ -193,7 +223,9 @@ describe("addChildRunStats — folding a sub-agent into its parent", () => {
       steps: 3,
       toolCalls: 2,
       inputTokens: 10,
+      cachedInputTokens: 4,
       outputTokens: 5,
+      costUsd: 0.5,
       approvalsRequested: 9,
       calls: [{ kind: "tool", name: "inner" }],
     });
@@ -202,7 +234,9 @@ describe("addChildRunStats — folding a sub-agent into its parent", () => {
       steps: 4,
       toolCalls: 2,
       inputTokens: 10,
+      cachedInputTokens: 4,
       outputTokens: 5,
+      costUsd: 0.5,
       approvalsRequested: 1,
     });
     expect(target.calls).toHaveLength(1);
@@ -227,6 +261,7 @@ describe("addChildRunStats — folding a sub-agent into its parent", () => {
     addChildRunStats(target, emptyRunStats());
 
     expect(target.inputTokens).toBeNull();
+    expect(target.cachedInputTokens).toBeNull();
     expect(target.outputTokens).toBeNull();
   });
 });

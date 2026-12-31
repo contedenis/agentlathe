@@ -498,6 +498,9 @@ describe("chat routes against a scripted provider (requires Docker)", () => {
       });
       expect(toolCalls).toHaveLength(0);
 
+      expect((await ask(chatId, ana.cookie, "And now?")).status).toBe(409);
+      expect(await messagesOf(chatId)).toHaveLength(2);
+
       const parts = (paused.parts as Array<Record<string, unknown>>).map(
         (part) =>
           part.state === "approval-requested"
@@ -1029,6 +1032,33 @@ describe("chat routes against a scripted provider (requires Docker)", () => {
       expect(textBody).not.toContain("application/pdf;base64");
     });
 
+    it("says when the agent will not get all the text of a file", async () => {
+      const ana = await createUser("ana-long@chat.test", "user");
+      const plain = await createAgent("Skimmer", "everyone", "test/vision");
+      const files = await createAgent("Whole", "everyone", "test/files");
+      const [{ id: plainChat }, { id: filesChat }] = await Promise.all(
+        [plain, files].map(async (agent) =>
+          (await newChat(ana.cookie, agent.id)).json(),
+        ),
+      );
+      const notice = async (chatId: string, name: string, bytes: Uint8Array) =>
+        (await (await upload(chatId, ana.cookie, name, bytes)).json()).notice;
+      const text = (length: number) =>
+        new TextEncoder().encode("a".repeat(length));
+
+      expect(await notice(plainChat, "short.txt", text(200_000))).toBe(
+        undefined,
+      );
+      expect(await notice(plainChat, "long.txt", text(500_000))).toBe(
+        "Too long: the agent gets only the first 40% of its text.",
+      );
+      const scanned = makePdf(["", ""]);
+      expect(await notice(plainChat, "scan.pdf", scanned)).toContain(
+        "The agent cannot read it: No text found.",
+      );
+      expect(await notice(filesChat, "scan.pdf", scanned)).toBe(undefined);
+    });
+
     it("refuses a file part that is not an attachment of this chat", async () => {
       const ana = await createUser("ana11@chat.test", "user");
       const agent = await createAgent("Guarded", "everyone", "test/vision");
@@ -1113,8 +1143,14 @@ describe("chat routes against a scripted provider (requires Docker)", () => {
       expect((await get(editor.cookie)).status).toBe(200);
     });
 
-    function uploadBlob(cookie: string, name: string, bytes: Uint8Array) {
+    function uploadBlob(
+      cookie: string,
+      name: string,
+      bytes: Uint8Array,
+      fields: Record<string, string> = {},
+    ) {
       const form = new FormData();
+      for (const [key, value] of Object.entries(fields)) form.set(key, value);
       form.set("file", new File([bytes as Uint8Array<ArrayBuffer>], name));
       return blobsRoute.POST(
         new Request("http://test/api/attachments", {
@@ -1145,6 +1181,23 @@ describe("chat routes against a scripted provider (requires Docker)", () => {
         await uploadBlob(editor.cookie, "copy.png", PNG)
       ).json();
       expect(again.url).toBe(first.url);
+      const long = await uploadBlob(
+        editor.cookie,
+        "long.txt",
+        new TextEncoder().encode("a".repeat(400_000)),
+      );
+      expect((await long.json()).notice).toContain("first 50%");
+
+      const scan = async (fields: Record<string, string>) =>
+        (
+          await (
+            await uploadBlob(editor.cookie, "scan.pdf", makePdf([""]), fields)
+          ).json()
+        ).notice;
+      expect(await scan({ agentId: agent.id })).toContain("cannot read it");
+      expect(
+        await scan({ agentId: agent.id, draftModel: "test/files" }),
+      ).toBeUndefined();
 
       providerBodies.length = 0;
       reply = streamText(["Seen."]);

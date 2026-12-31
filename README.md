@@ -219,7 +219,7 @@ What those rows add up to: how many runs came in through which transport, how ma
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/metrics-dark.png">
-  <img alt="The metrics page: runs, latency, tokens and estimated cost, the evaluation pass rate and the runs awaiting review, with runs per day stacked by source, chat included, and a p50/p95 latency curve." src="docs/images/metrics-light.png">
+  <img alt="The metrics page: runs, latency, tokens with how many were cached, the cost reported by the provider, the evaluation pass rate and the runs awaiting review, with runs per day stacked by source, chat included, and a p50/p95 latency curve." src="docs/images/metrics-light.png">
 </picture>
 
 Separately: Next.js and Turborepo each phone home anonymous build telemetry by default. Docker and CI already disable both (`NEXT_TELEMETRY_DISABLED=1`, `TURBO_TELEMETRY_DISABLED=1`); set the same two variables yourself if you build or run scripts outside Docker.

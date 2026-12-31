@@ -32,13 +32,13 @@ function mkUsage(
 function baseResult(overrides: {
   text?: string;
   toolCalls?: Array<{ toolCallId: string; toolName: string; input: unknown }>;
-  toolResults?: Array<{ toolCallId: string }>;
+  content?: Parameters<typeof toOpenAIChatCompletion>[0]["content"];
   finishReason?: FinishReason;
 }) {
   return {
     text: overrides.text ?? "",
     toolCalls: overrides.toolCalls ?? [],
-    toolResults: overrides.toolResults ?? [],
+    content: overrides.content ?? [],
     usage: mkUsage(10, 5),
     finishReason: overrides.finishReason ?? "stop",
     response: { id: "resp-123", timestamp: new Date(1_700_000_000_000) },
@@ -103,7 +103,7 @@ describe("toOpenAIChatCompletion", () => {
         toolCalls: [
           { toolCallId: "call_int", toolName: "webhook", input: { m: "x" } },
         ],
-        toolResults: [{ toolCallId: "call_int" }],
+        content: [{ type: "tool-result", toolCallId: "call_int" }],
         finishReason: "stop",
       }),
       "m",
@@ -122,7 +122,7 @@ describe("toOpenAIChatCompletion", () => {
           { toolCallId: "call_ok", toolName: "classify", input: {} },
           { toolCallId: "call_denied", toolName: "notify", input: { m: "x" } },
         ],
-        toolResults: [{ toolCallId: "call_ok" }],
+        content: [{ type: "tool-result", toolCallId: "call_ok" }],
         finishReason: "stop",
       }),
       "m",
@@ -468,6 +468,35 @@ describe("toOpenAIChatCompletionStream", () => {
       function: { name: "lookup", arguments: '{"id":7}' },
     });
     expect(chunks.at(-1).choices[0].finish_reason).toBe("tool_calls");
+  });
+
+  it("finalTextOnly: sends only the text of the last step, so a JSON answer is not preceded by other text", async () => {
+    const parts = [
+      { type: "start-step" },
+      { type: "text-delta", id: "t1", text: "Let me check." },
+      { type: "start-step" },
+      { type: "text-delta", id: "t2", text: '{"n":' },
+      { type: "text-delta", id: "t2", text: "7}" },
+      {
+        type: "finish",
+        finishReason: "stop",
+        rawFinishReason: undefined,
+        totalUsage: mkUsage(1, 1),
+      },
+    ] as TextStreamPart<ToolSet>[];
+
+    const { chunks } = await readChunks(
+      toOpenAIChatCompletionStream(toStream(parts), "m", {
+        id: "x",
+        created: 0,
+        finalTextOnly: true,
+      }),
+    );
+
+    expect(chunks.map((c) => c.choices[0].delta.content ?? "").join("")).toBe(
+      '{"n":7}',
+    );
+    expect(chunks.at(-1).choices[0].finish_reason).toBe("stop");
   });
 
   it("onDone fires when the stream finishes being consumed, with errored: false", async () => {

@@ -4,6 +4,7 @@ const LIST = {
   "gpt-4o": {
     litellm_provider: "openai",
     input_cost_per_token: 0.0000025,
+    cache_read_input_token_cost: 0.00000125,
     output_cost_per_token: 0.00001,
     max_input_tokens: 128_000,
     supports_vision: true,
@@ -80,6 +81,7 @@ describe("listedModels", () => {
     ]);
     expect(models?.get("gpt-4o")).toEqual({
       promptPrice: 0.0000025,
+      cachedPromptPrice: 0.00000125,
       completionPrice: 0.00001,
       contextLength: 128_000,
       inputModalities: ["text", "image", "file"],

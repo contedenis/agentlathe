@@ -8,6 +8,7 @@ import {
   type UIMessage,
 } from "ai";
 import { buildProvider, runTimeout } from "./helpers";
+import { closeUnfinishedTools } from "./unfinished-tools";
 
 export { tool as builderTool } from "ai";
 
@@ -41,7 +42,7 @@ export async function streamBuilderForUI(options: {
   const toolErrors = new Set<unknown>();
   const agentStream = await createAgentUIStream({
     agent,
-    uiMessages: messages,
+    uiMessages: closeUnfinishedTools(messages),
     abortSignal: abortSignal
       ? AbortSignal.any([abortSignal, timeout])
       : timeout,

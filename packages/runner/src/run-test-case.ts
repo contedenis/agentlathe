@@ -6,6 +6,7 @@ import type { AgentRunStats } from "./recording";
 import type { RecordedCall } from "./replay";
 import { buildAgentRuntime } from "./runtime";
 import type { TestCall, TestCalls } from "./test-calls";
+import { closeUnfinishedTools } from "./unfinished-tools";
 
 export async function runTestCase(
   agent: AgentRow,
@@ -38,7 +39,9 @@ export async function runTestCase(
   });
   try {
     const result = await runtime.agent.generate({
-      messages: await convertToModelMessages(conversation),
+      messages: await convertToModelMessages(
+        closeUnfinishedTools(conversation),
+      ),
       abortSignal,
       timeout: runTimeout(),
     });

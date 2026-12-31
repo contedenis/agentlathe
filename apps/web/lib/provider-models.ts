@@ -19,6 +19,7 @@ export type ModelOption = {
   name: string;
   contextLength: number | null;
   promptPrice: number | null;
+  cachedPromptPrice: number | null;
   completionPrice: number | null;
 };
 
@@ -27,7 +28,11 @@ type ProviderModelsResponse = {
     id: string;
     name?: string;
     context_length?: number;
-    pricing?: { prompt?: string; completion?: string };
+    pricing?: {
+      prompt?: string;
+      input_cache_read?: string;
+      completion?: string;
+    };
   }>;
 };
 
@@ -45,6 +50,7 @@ async function fetchModels(
 ): Promise<ModelOption[]> {
   const res = await fetch(url, {
     headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+    signal: AbortSignal.timeout(5_000),
   });
   if (!res.ok) throw new Error(`Provider models request failed: ${res.status}`);
   const body = (await res.json()) as ProviderModelsResponse;
@@ -53,21 +59,94 @@ async function fetchModels(
     name: model.name ?? model.id,
     contextLength: model.context_length ?? null,
     promptPrice: parsePrice(model.pricing?.prompt),
+    cachedPromptPrice: parsePrice(model.pricing?.input_cache_read),
     completionPrice: parsePrice(model.pricing?.completion),
   }));
+}
+
+type TokenCounts = {
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+};
+
+export type RunCosts = {
+  reportedCostUsd: number | null;
+  unreportedInputTokens: number;
+  unreportedCachedInputTokens: number;
+  unreportedOutputTokens: number;
+};
+
+const estimateUnreported = (
+  models: ModelOption[],
+  modelId: string | null,
+  costs: RunCosts,
+) =>
+  estimateCostUsd(models, modelId, {
+    inputTokens: costs.unreportedInputTokens,
+    cachedInputTokens: costs.unreportedCachedInputTokens,
+    outputTokens: costs.unreportedOutputTokens,
+  });
+
+const hasUnreported = (costs: RunCosts) =>
+  costs.unreportedInputTokens + costs.unreportedOutputTokens > 0;
+
+export function costUsd(
+  models: ModelOption[],
+  modelId: string | null,
+  costs: RunCosts,
+): number | null {
+  const estimate = estimateUnreported(models, modelId, costs);
+  return costs.reportedCostUsd === null
+    ? estimate
+    : costs.reportedCostUsd + (estimate ?? 0);
+}
+
+export function isCostPartial(
+  models: ModelOption[],
+  modelId: string | null,
+  costs: RunCosts,
+): boolean {
+  return (
+    costs.reportedCostUsd !== null &&
+    hasUnreported(costs) &&
+    estimateUnreported(models, modelId, costs) === null
+  );
+}
+
+export function costSource(
+  models: ModelOption[],
+  agents: (RunCosts & { model: string | null })[],
+): string {
+  const reported = agents.some((agent) => agent.reportedCostUsd !== null);
+  const rest = agents.filter(hasUnreported);
+  const priced = rest.filter(
+    (agent) => estimateUnreported(models, agent.model, agent) !== null,
+  );
+  const source = !reported
+    ? `estimated with ${PRICE_SOURCE}`
+    : priced.length > 0
+      ? "partly reported by the provider, partly estimated"
+      : "reported by the provider";
+  return priced.length < rest.length
+    ? `${source}; some runs have no price`
+    : source;
 }
 
 export function estimateCostUsd(
   models: ModelOption[],
   modelId: string | null,
-  inputTokens: number,
-  outputTokens: number,
+  tokens: TokenCounts,
 ): number | null {
   if (!modelId) return null;
   const model = models.find((candidate) => candidate.id === modelId);
   if (!model || model.promptPrice === null || model.completionPrice === null)
     return null;
-  return inputTokens * model.promptPrice + outputTokens * model.completionPrice;
+  return (
+    (tokens.inputTokens - tokens.cachedInputTokens) * model.promptPrice +
+    tokens.cachedInputTokens * (model.cachedPromptPrice ?? model.promptPrice) +
+    tokens.outputTokens * model.completionPrice
+  );
 }
 
 async function publishedModels(
@@ -101,6 +180,9 @@ export async function getProviderModels(): Promise<ModelOption[]> {
       ...model,
       contextLength: model.contextLength ?? listed.contextLength,
       promptPrice: priced ? model.promptPrice : listed.promptPrice,
+      cachedPromptPrice: priced
+        ? model.cachedPromptPrice
+        : listed.cachedPromptPrice,
       completionPrice: priced ? model.completionPrice : listed.completionPrice,
     };
   });

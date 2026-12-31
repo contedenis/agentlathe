@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { KnowledgeView } from "./knowledge";
 import type { AgentRow } from "./loaders";
 import {
   buildMemoryTools,
@@ -120,17 +121,30 @@ describe("renderMemorySection", () => {
 describe("buildSystemPrompt", () => {
   const agent = { systemPrompt: "You help customers." } as AgentRow;
 
-  it("puts memory last, after the skills, so the stable prefix stays cacheable", () => {
+  it("puts memory last, after the skills and the documents, so the stable prefix stays cacheable", () => {
     const prompt = buildSystemPrompt(
       agent,
       [{ id: "s", name: "Tone", description: "How to talk.", content: "" }],
       [agentStore],
+      {
+        search: [],
+        always: [
+          {
+            name: "Policies",
+            documents: [{ filename: "returns.md", text: "Thirty days." }],
+          },
+        ],
+        warnings: [],
+      } as unknown as KnowledgeView,
     );
 
-    expect(prompt.indexOf("## Available skills")).toBeGreaterThan(0);
-    expect(prompt.indexOf("## Memory")).toBeGreaterThan(
-      prompt.indexOf("## Available skills"),
-    );
+    const positions = [
+      "## Available skills",
+      "## Reference documents",
+      "## Memory",
+    ].map((title) => prompt.indexOf(title));
+    expect(positions[0]).toBeGreaterThan(0);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });
 
   it("adds nothing without memory stores", () => {

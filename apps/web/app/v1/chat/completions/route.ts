@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 import { callerSubject, canUseAgent } from "@/lib/api-key-policy";
 import { authenticateApiKey, openAIKeyError } from "@/lib/api-keys";
+import { MAX_V1_REQUEST_BYTES } from "@/lib/attachment-policy";
 import { readLabelHeader } from "@/lib/run-context";
 import { createRecorder } from "@/lib/run-recorder";
 import { prepareV1Attachments } from "@/lib/v1-attachments";
@@ -24,7 +25,29 @@ const requestSchema = z.object({
   stream_options: z
     .object({ include_usage: z.boolean().optional() })
     .optional(),
+  response_format: z
+    .discriminatedUnion("type", [
+      z.object({ type: z.literal("text") }),
+      z.object({ type: z.literal("json_object") }),
+      z.object({
+        type: z.literal("json_schema"),
+        json_schema: z
+          .object({
+            name: z.string().min(1),
+            schema: z.record(z.string(), z.unknown()),
+          })
+          .passthrough(),
+      }),
+    ])
+    .nullish(),
+  tools: z.array(z.unknown()).nullish(),
 });
+
+const CLIENT_TOOLS_IGNORED = {
+  code: "client_tools_ignored",
+  message:
+    "The client sent tools of its own, which /v1 ignores: the agent only uses the ones it has here.",
+};
 
 function errorResponse(
   message: string,
@@ -37,13 +60,21 @@ function errorResponse(
 export async function POST(req: Request) {
   const caller = await authenticateApiKey(req.headers);
   if (!caller) return openAIKeyError();
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_V1_REQUEST_BYTES)
+    return errorResponse(
+      "The request is larger than 50 MB. Files sent as base64 take a third more than their size.",
+      "invalid_request_error",
+      413,
+    );
 
   let json: unknown;
   try {
     json = await req.json();
   } catch {
     return errorResponse(
-      "Invalid JSON in request body.",
+      req.headers.has("content-length")
+        ? "Invalid JSON in request body."
+        : "Invalid JSON in request body. A request over 50 MB is cut and ends up here when it does not send its content-length.",
       "invalid_request_error",
       400,
     );
@@ -58,6 +89,10 @@ export async function POST(req: Request) {
     );
   }
   const body = parsed.data;
+  const answerFormat =
+    body.response_format && body.response_format.type !== "text"
+      ? body.response_format
+      : undefined;
 
   const subject = readLabelHeader(req.headers, "x-subject-id");
   if (!subject.ok)
@@ -119,6 +154,7 @@ export async function POST(req: Request) {
     } = await buildAgentRuntime(agent, {
       buildApproval: buildHeadlessToolApproval,
       allowSystemInMessages: true,
+      answerFormat,
       run: { subjectId, memoryKey: memoryKey.value },
     }));
   } catch (err) {
@@ -129,6 +165,11 @@ export async function POST(req: Request) {
       500,
     );
   }
+
+  const runStats = () =>
+    body.tools?.length
+      ? { ...stats(), warnings: [...stats().warnings, CLIENT_TOOLS_IGNORED] }
+      : stats();
 
   if (body.stream) {
     const abort = new AbortController();
@@ -148,12 +189,13 @@ export async function POST(req: Request) {
           id: `chatcmpl-${crypto.randomUUID()}`,
           created: Math.floor(Date.now() / 1000),
           includeUsage: body.stream_options?.include_usage ?? false,
+          finalTextOnly: answerFormat !== undefined,
         },
         // Fired by the serializer's onDone: cleaning up earlier kills the MCP clients mid-stream.
         async ({ error }) => {
           await cleanup();
           const steps = await Promise.resolve(result.steps).catch(() => []);
-          await recorder.record({ stats: stats(), error });
+          await recorder.record({ stats: runStats(), error });
           await recorder.attachTranscript(
             transcriptInput,
             steps.flatMap((step) => step.response.messages),
@@ -165,7 +207,7 @@ export async function POST(req: Request) {
     } catch (err) {
       console.error(err);
       await cleanup();
-      await recorder.record({ stats: stats(), error: err });
+      await recorder.record({ stats: runStats(), error: err });
       await recorder.attachTranscript(transcriptInput, [], attachments);
       return errorResponse(
         "The server had an error while processing your request.",
@@ -183,7 +225,7 @@ export async function POST(req: Request) {
       timeout: runTimeout(),
     });
     generated = true;
-    await recorder.record({ stats: stats() });
+    await recorder.record({ stats: runStats() });
     await recorder.attachTranscript(
       transcriptInput,
       result.steps.flatMap((step) => step.response.messages),
@@ -193,7 +235,7 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error(err);
     if (!generated) {
-      await recorder.record({ stats: stats(), error: err });
+      await recorder.record({ stats: runStats(), error: err });
       await recorder.attachTranscript(transcriptInput, [], attachments);
     }
     return errorResponse(

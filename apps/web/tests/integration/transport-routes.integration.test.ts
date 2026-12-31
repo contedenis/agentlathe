@@ -185,13 +185,16 @@ describe("transport routes (requires Docker)", () => {
   });
 
   describe("POST /v1/chat/completions", () => {
-    it("rejects a body that is not JSON", async () => {
-      const res = await chatCompletionsRoute.POST(
-        new Request("http://localhost/v1/chat/completions", {
-          method: "POST",
-          body: "not json",
-        }),
-      );
+    it("rejects a body that is not JSON, and names the size limit when the size was not declared", async () => {
+      const send = (headers: Record<string, string>) =>
+        chatCompletionsRoute.POST(
+          new Request("http://localhost/v1/chat/completions", {
+            method: "POST",
+            headers,
+            body: "not json",
+          }),
+        );
+      const res = await send({ "content-length": "8" });
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({
         error: {
@@ -199,6 +202,10 @@ describe("transport routes (requires Docker)", () => {
           type: "invalid_request_error",
         },
       });
+
+      const undeclared = await send({});
+      expect(undeclared.status).toBe(400);
+      expect((await undeclared.json()).error.message).toContain("50 MB");
     });
 
     it("rejects a request missing the model field", async () => {

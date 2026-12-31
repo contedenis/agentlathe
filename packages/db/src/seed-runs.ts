@@ -35,6 +35,10 @@ const RUNS_PER_DAY = Number(process.env.SEED_RUNS_PER_DAY ?? 9);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SUBJECTS = ["customer-123", "customer-456", "customer-789"];
 
+const INPUT_PRICE = 0.14 / 1_000_000;
+const CACHED_INPUT_PRICE = 0.035 / 1_000_000;
+const OUTPUT_PRICE = 0.28 / 1_000_000;
+
 const FAIL_RATE = 0.3;
 const OPEN_NOTES = 6;
 const OPEN_FEEDBACK = 4;
@@ -494,7 +498,16 @@ export async function seedRuns() {
         profile.baseInputTokens + chosen.length * 700,
         0.3,
       );
+      const cachedInputTokens = Math.round(
+        (inputTokens * chosen.length) / (chosen.length + 1),
+      );
       const outputTokens = jitter(120 + chosen.length * 90, 0.5);
+      const sellerMarkup = 0.7 + Math.random() * 0.8;
+      const costUsd =
+        sellerMarkup *
+        ((inputTokens - cachedInputTokens) * INPUT_PRICE +
+          cachedInputTokens * CACHED_INPUT_PRICE +
+          outputTokens * OUTPUT_PRICE);
 
       const createdAt = new Date(
         dayStart -
@@ -521,7 +534,9 @@ export async function seedRuns() {
         steps: 1 + chosen.length,
         toolCalls: chosen.length,
         inputTokens: failed ? null : inputTokens,
+        cachedInputTokens: failed ? null : cachedInputTokens,
         outputTokens: failed ? null : outputTokens,
+        costUsd: failed ? null : costUsd,
         approvalsRequested,
         approvalsGranted,
         error: failed ? "Upstream tool returned 502" : null,

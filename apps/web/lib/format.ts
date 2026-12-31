@@ -17,6 +17,18 @@ export function compact(value: number): string {
   return String(value);
 }
 
+export function tokenSplit(tokens: {
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+}): string {
+  const cached =
+    tokens.cachedInputTokens > 0
+      ? ` (${compact(tokens.cachedInputTokens)} cached)`
+      : "";
+  return `${compact(tokens.inputTokens)} in${cached} · ${compact(tokens.outputTokens)} out`;
+}
+
 export function formatDay(day: string): string {
   const [year, month, date] = day.split("-");
   return `${month}/${date}/${year}`;

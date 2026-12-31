@@ -108,6 +108,7 @@ describe("searchModels", () => {
         name: `Sonnet ${n}`,
         contextLength: 200_000,
         promptPrice: 1,
+        cachedPromptPrice: null,
         completionPrice: 2,
       })),
       {
@@ -115,6 +116,7 @@ describe("searchModels", () => {
         name: "Opus",
         contextLength: null,
         promptPrice: null,
+        cachedPromptPrice: null,
         completionPrice: null,
       },
     ]);

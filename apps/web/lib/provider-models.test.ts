@@ -34,7 +34,11 @@ describe("getProviderModels — shaping the provider payload", () => {
             id: "openai/gpt-4o",
             name: "GPT-4o",
             context_length: 128000,
-            pricing: { prompt: "0.0000025", completion: "0.00001" },
+            pricing: {
+              prompt: "0.0000025",
+              input_cache_read: "0.00000125",
+              completion: "0.00001",
+            },
           },
         ],
       }),
@@ -47,6 +51,7 @@ describe("getProviderModels — shaping the provider payload", () => {
         name: "GPT-4o",
         contextLength: 128000,
         promptPrice: 0.0000025,
+        cachedPromptPrice: 0.00000125,
         completionPrice: 0.00001,
       },
     ]);
@@ -62,6 +67,7 @@ describe("getProviderModels — shaping the provider payload", () => {
         name: "some/model",
         contextLength: null,
         promptPrice: null,
+        cachedPromptPrice: null,
         completionPrice: null,
       },
     ]);
@@ -159,6 +165,7 @@ describe("estimateCostUsd", () => {
       name: "GPT-4o",
       contextLength: 128000,
       promptPrice: 0.001,
+      cachedPromptPrice: 0.0001,
       completionPrice: 0.002,
     },
     {
@@ -166,28 +173,114 @@ describe("estimateCostUsd", () => {
       name: "Free",
       contextLength: null,
       promptPrice: null,
+      cachedPromptPrice: null,
       completionPrice: null,
     },
+    {
+      id: "no-cache/price",
+      name: "No cache price",
+      contextLength: null,
+      promptPrice: 0.001,
+      cachedPromptPrice: null,
+      completionPrice: 0.002,
+    },
   ];
+  const used = (
+    inputTokens: number,
+    outputTokens: number,
+    cachedInputTokens = 0,
+  ) => ({ inputTokens, cachedInputTokens, outputTokens });
 
   it("multiplies each token count by its own price", async () => {
     const { estimateCostUsd } = await freshModule();
 
-    expect(estimateCostUsd(models, "openai/gpt-4o", 1000, 500)).toBeCloseTo(2);
+    expect(
+      estimateCostUsd(models, "openai/gpt-4o", used(1000, 500)),
+    ).toBeCloseTo(2);
+  });
+
+  it("charges cached input at its own price, or at the full one when none is published", async () => {
+    const { estimateCostUsd } = await freshModule();
+
+    expect(
+      estimateCostUsd(models, "openai/gpt-4o", used(1000, 500, 800)),
+    ).toBeCloseTo(0.2 + 0.08 + 1);
+    expect(
+      estimateCostUsd(models, "no-cache/price", used(1000, 500, 800)),
+    ).toBeCloseTo(2);
   });
 
   it("returns null without a model id, for an unknown model, or without prices", async () => {
     const { estimateCostUsd } = await freshModule();
 
-    expect(estimateCostUsd(models, null, 10, 10)).toBeNull();
-    expect(estimateCostUsd(models, "nobody/knows", 10, 10)).toBeNull();
-    expect(estimateCostUsd(models, "free/model", 10, 10)).toBeNull();
+    expect(estimateCostUsd(models, null, used(10, 10))).toBeNull();
+    expect(estimateCostUsd(models, "nobody/knows", used(10, 10))).toBeNull();
+    expect(estimateCostUsd(models, "free/model", used(10, 10))).toBeNull();
   });
 
   it("is zero, not null, when the run used no tokens", async () => {
     const { estimateCostUsd } = await freshModule();
 
-    expect(estimateCostUsd(models, "openai/gpt-4o", 0, 0)).toBe(0);
+    expect(estimateCostUsd(models, "openai/gpt-4o", used(0, 0))).toBe(0);
+  });
+});
+
+describe("costUsd", () => {
+  const models = [
+    {
+      id: "known",
+      name: "Known",
+      contextLength: null,
+      promptPrice: 0.001,
+      cachedPromptPrice: null,
+      completionPrice: 0.002,
+    },
+  ];
+  const costs = (reportedCostUsd: number | null, unreported: number) => ({
+    reportedCostUsd,
+    unreportedInputTokens: unreported,
+    unreportedCachedInputTokens: 0,
+    unreportedOutputTokens: 0,
+  });
+
+  it("takes what the provider reported, and estimates only the runs without it", async () => {
+    const { costSource, costUsd } = await freshModule();
+
+    expect(costUsd(models, "known", costs(0.7, 0))).toBeCloseTo(0.7);
+    expect(costSource(models, [{ model: "known", ...costs(0.7, 0) }])).toBe(
+      "reported by the provider",
+    );
+    expect(costUsd(models, "known", costs(0.7, 1000))).toBeCloseTo(1.7);
+    expect(costSource(models, [{ model: "known", ...costs(0.7, 1000) }])).toBe(
+      "partly reported by the provider, partly estimated",
+    );
+    expect(costUsd(models, "known", costs(null, 1000))).toBeCloseTo(1);
+    expect(costSource(models, [{ model: "known", ...costs(null, 1000) }])).toBe(
+      "estimated with provider-published prices",
+    );
+  });
+
+  it("says when some runs have neither a reported cost nor a price", async () => {
+    const { costSource, isCostPartial } = await freshModule();
+    const known = { model: "known", ...costs(null, 1000) };
+    const mixed = { model: "unlisted", ...costs(0.7, 1000) };
+
+    expect(costSource(models, [mixed])).toBe(
+      "reported by the provider; some runs have no price",
+    );
+    expect(costSource(models, [known, mixed])).toBe(
+      "partly reported by the provider, partly estimated; some runs have no price",
+    );
+    expect(isCostPartial(models, "unlisted", mixed)).toBe(true);
+    expect(isCostPartial(models, "known", mixed)).toBe(false);
+    expect(isCostPartial(models, "unlisted", costs(0.7, 0))).toBe(false);
+  });
+
+  it("needs no published price for a reported cost", async () => {
+    const { costUsd } = await freshModule();
+
+    expect(costUsd(models, "unlisted", costs(0.7, 0))).toBeCloseTo(0.7);
+    expect(costUsd(models, "unlisted", costs(null, 1000))).toBeNull();
   });
 });
 
@@ -203,6 +296,7 @@ describe("getProviderModels — a provider that publishes only names", () => {
                 "gpt-4o": {
                   litellm_provider: "openai",
                   input_cost_per_token: 0.0000025,
+                  cache_read_input_token_cost: 0.00000125,
                   output_cost_per_token: 0.00001,
                   max_input_tokens: 128_000,
                 },
@@ -226,6 +320,7 @@ describe("getProviderModels — a provider that publishes only names", () => {
     expect(known).toMatchObject({
       contextLength: 128_000,
       promptPrice: 0.0000025,
+      cachedPromptPrice: 0.00000125,
       completionPrice: 0.00001,
     });
     expect(unknown).toMatchObject({
@@ -249,6 +344,7 @@ describe("getProviderModels — a provider that publishes only names", () => {
     expect((await getProviderModels())[0]).toMatchObject({
       contextLength: 64_000,
       promptPrice: 0.5,
+      cachedPromptPrice: null,
       completionPrice: 0.7,
     });
   });

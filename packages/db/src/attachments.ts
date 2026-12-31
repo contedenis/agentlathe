@@ -57,7 +57,8 @@ export async function storeBlobs(
   if (missing.length === 0) return;
 
   const storage = objectStorage();
-  const rows = await Promise.all(
+  const written: string[] = [];
+  const settled = await Promise.allSettled(
     missing.map(async (blob) => {
       const row = {
         sha256: blob.sha256,
@@ -67,15 +68,17 @@ export async function storeBlobs(
       if (!storage)
         return { ...row, bytes: Buffer.from(blob.bytes), storageKey: null };
       const storageKey = `attachments/${blob.sha256}/${randomUUID()}`;
+      written.push(storageKey);
       await storage.put(storageKey, blob.bytes, blob.mediaType);
       return { ...row, bytes: null, storageKey };
     }),
   );
-  const written = rows.flatMap((row) =>
-    row.storageKey ? [row.storageKey] : [],
-  );
   let kept: Set<string | null>;
   try {
+    const rows = settled.map((outcome) => {
+      if (outcome.status === "rejected") throw outcome.reason;
+      return outcome.value;
+    });
     const inserted = await executor
       .insert(attachmentBlobs)
       .values(rows)

@@ -16,7 +16,13 @@ import { PageHeader } from "@/components/page-header";
 import { PaginatedTable } from "@/components/paginated-table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TableCell, TableHead, TableRow } from "@/components/ui/table";
-import { compact, fmt, formatCost, formatDuration } from "@/lib/format";
+import {
+  compact,
+  fmt,
+  formatCost,
+  formatDuration,
+  tokenSplit,
+} from "@/lib/format";
 import { buildChartPoints } from "@/lib/metrics-assembly";
 import {
   type MetricsRangeParams,
@@ -25,7 +31,11 @@ import {
   previousRangeStart,
   rangeHref,
 } from "@/lib/metrics-range";
-import { estimateCostUsd, getProviderModels } from "@/lib/provider-models";
+import {
+  costUsd,
+  getProviderModels,
+  isCostPartial,
+} from "@/lib/provider-models";
 import { getAgentMetricsData } from "@/lib/queries-metrics";
 import { sourceLabel } from "@/lib/run-sources";
 
@@ -70,12 +80,7 @@ export default async function AgentMetricsPage({
     days,
   );
 
-  const cost = estimateCostUsd(
-    models,
-    agent.model,
-    totals.inputTokens,
-    totals.outputTokens,
-  );
+  const cost = costUsd(models, agent.model, totals);
   const unused = capabilities.filter(
     (row) => row.configured && row.calls === 0 && row.denied === 0,
   );
@@ -162,7 +167,7 @@ export default async function AgentMetricsPage({
             <Stat
               label="Cost"
               value={formatCost(cost)}
-              sub={`${compact(totals.tokens)} tokens · ${compact(totals.inputTokens)} in · ${compact(totals.outputTokens)} out`}
+              sub={`${compact(totals.tokens)} tokens · ${tokenSplit(totals)}${isCostPartial(models, agent.model, totals) ? " · some runs have no price" : ""}`}
             />
           </div>
 
