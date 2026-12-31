@@ -35,6 +35,18 @@ describe("ModelCombobox", () => {
     expect(screen.getByRole("combobox")).toHaveValue("test/a");
   });
 
+  it("offers every model when it is opened, and the matches while typing", async () => {
+    const user = userEvent.setup();
+    render(<Field initial="test/a" />);
+
+    await user.click(screen.getByRole("combobox"));
+    expect(await screen.findAllByRole("option")).toHaveLength(2);
+
+    await user.clear(screen.getByRole("combobox"));
+    await user.type(screen.getByRole("combobox"), "/b");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+  });
+
   it("keeps a typed slug that is not in the catalog", async () => {
     const user = userEvent.setup();
     render(<Field initial="" />);

@@ -13,7 +13,7 @@ import { APP_PORT } from "./port.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const STATE_FILE = join(here, ".state.json");
 
-function requireOpenRouterKey() {
+function requireProviderKey() {
   if (process.env.PROVIDER_API_KEY) return process.env.PROVIDER_API_KEY;
   const envFile = join(here, "../../.env.local");
   if (existsSync(envFile)) {
@@ -64,7 +64,7 @@ if (await alreadyRunning(`http://127.0.0.1:${APP_PORT}/`)) {
   );
 }
 
-const apiKey = requireOpenRouterKey();
+const apiKey = requireProviderKey();
 const [container, dex] = await Promise.all([
   new PostgreSqlContainer("pgvector/pgvector:0.8.6-pg16-trixie").start(),
   startDex(APP_PORT),

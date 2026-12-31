@@ -607,6 +607,37 @@ export default function GuidePage() {
             is safe to run unattended.
           </P>
         </Question>
+        <Question question="I changed an agent and people still get the old one.">
+          <P>
+            What you change on the <B>Build</B> tab is a draft. Choose{" "}
+            <B>Review and publish</B> to put it in front of them. The{" "}
+            <B>Settings</B> tab is not part of the draft: it applies as soon as
+            you save it.
+          </P>
+        </Question>
+        <Question question="Evaluating a run fails.">
+          <P>
+            The Evaluation tab shows the error. The usual causes are a judge
+            model that cannot answer yes/no questions, chosen under{" "}
+            <A href="/settings">Settings</A>, or a provider that serves no
+            judge, such as a local one: then whoever runs the server has to set{" "}
+            <C>JUDGE_URL</C> and <C>JUDGE_API_KEY</C>.
+          </P>
+        </Question>
+        <Question question="Metrics shows a dash instead of the cost.">
+          <P>
+            Nobody publishes a price for that agent&apos;s model, which is
+            normal for a model you run yourself. Runs, tokens and latency are
+            measured all the same.
+          </P>
+        </Question>
+        <Question question="The agent misses the images or tables of an attached PDF.">
+          <P>
+            Only some models read a PDF as it is; the rest get its text, so
+            images, layout and scanned pages are lost. Attach those pages as
+            images, if the model reads images, or use a model that reads files.
+          </P>
+        </Question>
         <Question question="My API calls do not show on Runs.">
           <P>
             API and MCP runs are not recorded by default. Turn them on under{" "}
@@ -614,11 +645,13 @@ export default function GuidePage() {
             <B>Record external traffic</B> on the agent to keep their messages.
           </P>
         </Question>
-        <Question question="My API calls get a 401.">
+        <Question question="My API calls get a 401 or a 403.">
           <P>
-            The API and MCP need a key, sent as{" "}
+            A 401 is the key: the API and MCP need one, sent as{" "}
             <C>Authorization: Bearer &lt;key&gt;</C>. Create one under{" "}
-            <A href="/api-keys">API keys</A>; it is shown only once.
+            <A href="/api-keys">API keys</A>; it is shown only once. A 403 means
+            the call goes to an address the server does not know as its own:
+            whoever runs it has to set <C>APP_URL</C> to that address.
           </P>
         </Question>
         <Question question="Someone does not see an agent in the chat.">

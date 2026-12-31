@@ -8,19 +8,19 @@ import {
 } from "@agentlathe/db";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { ToolSet } from "ai";
+import { listedModels } from "./listed-models";
+import { PROVIDER_BASE_URL } from "./provider-url";
 
-export const PROVIDER_BASE_URL =
-  process.env.PROVIDER_BASE_URL ?? "https://openrouter.ai/api/v1";
-
-const openrouter = createOpenAICompatible({
-  name: "openrouter",
+const provider = createOpenAICompatible({
+  name: "provider",
   apiKey: process.env.PROVIDER_API_KEY,
   baseURL: PROVIDER_BASE_URL,
+  includeUsage: true,
   supportedUrls: () => ({ "image/*": [/^https:\/\//] }),
 });
 
 export function buildProvider(model: string) {
-  return openrouter(model);
+  return provider(model);
 }
 
 const DEFAULT_RUN_TIMEOUT_SECONDS = 30 * 60;
@@ -40,7 +40,7 @@ export function embeddingModelId(): string {
 }
 
 export function buildEmbeddingModel() {
-  return openrouter.embeddingModel(embeddingModelId());
+  return provider.embeddingModel(embeddingModelId());
 }
 
 export function buildAuth(authConfig: unknown): Record<string, string> {
@@ -66,9 +66,9 @@ export function buildAuth(authConfig: unknown): Record<string, string> {
   return resolved;
 }
 
-const OPENROUTER_MODELS_URL = `${PROVIDER_BASE_URL}/models`;
+const PROVIDER_MODELS_URL = `${PROVIDER_BASE_URL}/models`;
 
-interface OpenRouterModelsResponse {
+interface ProviderModelsResponse {
   data?: Array<{
     id: string;
     context_length?: number;
@@ -85,16 +85,15 @@ let modelLimitsRefresh: Promise<void> | null = null;
 let refreshAfter = 0;
 let retryAfter = 0;
 
-async function loadOpenRouterModelLimits(): Promise<Record<string, ModelInfo>> {
+async function loadModelLimits(): Promise<Record<string, ModelInfo>> {
   // OpenRouter's /models is public, but OpenAI's and LiteLLM's require the key.
   const apiKey = process.env.PROVIDER_API_KEY;
-  const res = await fetch(OPENROUTER_MODELS_URL, {
+  const res = await fetch(PROVIDER_MODELS_URL, {
     signal: AbortSignal.timeout(5_000),
     headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
   });
-  if (!res.ok)
-    throw new Error(`OpenRouter models request failed: ${res.status}`);
-  const body = (await res.json()) as OpenRouterModelsResponse;
+  if (!res.ok) throw new Error(`Provider models request failed: ${res.status}`);
+  const body = (await res.json()) as ProviderModelsResponse;
   const limits: Record<string, ModelInfo> = {};
   for (const model of body.data ?? []) {
     const modalities = model.architecture?.input_modalities;
@@ -120,14 +119,14 @@ export function fallbackContextLimit(): number {
     : DEFAULT_CONTEXT_LIMIT;
 }
 
-async function modelInfo(model: string): Promise<ModelInfo | undefined> {
+async function publishedInfo(model: string): Promise<ModelInfo | undefined> {
   const now = Date.now();
   if (
     !modelLimitsRefresh &&
     (!modelLimits || now >= refreshAfter) &&
     now >= retryAfter
   ) {
-    modelLimitsRefresh = loadOpenRouterModelLimits()
+    modelLimitsRefresh = loadModelLimits()
       .then((limits) => {
         modelLimits = limits;
         refreshAfter = Date.now() + MODEL_LIMITS_TTL_MS;
@@ -143,14 +142,26 @@ async function modelInfo(model: string): Promise<ModelInfo | undefined> {
   return modelLimits?.[model];
 }
 
+async function modelInfo(model: string) {
+  const [published, list] = await Promise.all([
+    publishedInfo(model),
+    listedModels(),
+  ]);
+  const listed = list?.get(model);
+  return {
+    contextLength: published?.contextLength ?? listed?.contextLength,
+    inputModalities: published?.inputModalities ?? listed?.inputModalities,
+  };
+}
+
 export async function getContextLimit(model: string): Promise<number> {
-  return (await modelInfo(model))?.contextLength ?? fallbackContextLimit();
+  return (await modelInfo(model)).contextLength ?? fallbackContextLimit();
 }
 
 export async function getInputModalities(
   model: string,
 ): Promise<string[] | null> {
-  return (await modelInfo(model))?.inputModalities ?? null;
+  return (await modelInfo(model)).inputModalities ?? null;
 }
 
 export function __resetContextLimitCache(): void {

@@ -4789,7 +4789,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'typesafe/jev-1.13'"
+          "default": "'typesafe/jev-1.16'"
         },
         "builder_model": {
           "name": "builder_model",

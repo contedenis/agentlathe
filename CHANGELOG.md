@@ -4,6 +4,24 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+### Added
+
+- With `PROVIDER_BASE_URL` pointing straight at OpenAI, Mistral, Groq, DeepSeek or xAI, **Metrics** estimates the cost, each model has its own context size, and images are not sent to a model that cannot read them. With OpenAI, PDFs go whole to the models that read them, instead of as their text. They come from LiteLLM's public list of models, since those providers do not publish them: see [Model provider](docs/DEPLOYMENT.md#model-provider).
+- **Builder model** and **Judge model**, on **Settings**, let you pick from a list, like the model of an agent. With OpenRouter, the second lists all its decision models, not only Jev. A model that is not listed can still be typed.
+- Opening any of these lists shows the available models, not only the one already chosen.
+
+### Changed
+
+- Runs are judged with Jev 1.16 by default instead of 1.13, at half the price.
+- With OpenAI as the provider, runs and test cases are judged by OpenAI's own Decisions API (`gpt-6-luna`), with the same key and nothing else to set.
+
+### Fixed
+
+- Runs in the chat, the Playground and streamed `/v1` calls had no token count with a provider that only reports it when asked, such as LM Studio or Ollama. It is now always asked for.
+- Grouping notes, drafting the question of a test case and compacting a memory failed with a provider that does not accept the JSON mode they ask for, such as LM Studio. They now ask again without it.
+- The documentation said any OpenAI-compatible provider works as well as OpenRouter. [Model provider](docs/DEPLOYMENT.md#model-provider) now says what works with another one, what needs setting up and what is missing, and that Ollama drops the start of a long conversation unless you raise its context.
+- **Settings** said that any provider serves the Jev judge. It now names a judge only where there is one, and says what to set where there is not.
+
 ## [0.11.0] - 2026-12-29
 
 ### Added

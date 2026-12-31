@@ -1159,7 +1159,7 @@ describe("CRUD routes (requires Docker)", () => {
         trackChatRuns: true,
         agentRunTtlDays: 180,
         transcriptTtlDays: 180,
-        judgeModel: "typesafe/jev-1.13",
+        judgeModel: "typesafe/jev-1.16",
         builderModel: null,
         admitNewUsers: false,
       });

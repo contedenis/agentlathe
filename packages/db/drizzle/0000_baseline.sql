@@ -527,7 +527,7 @@ CREATE TABLE "settings" (
 	"scheduler_heartbeat_at" timestamp with time zone,
 	"agent_run_ttl_days" integer DEFAULT 180 NOT NULL,
 	"transcript_ttl_days" integer DEFAULT 180 NOT NULL,
-	"judge_model" text DEFAULT 'typesafe/jev-1.13' NOT NULL,
+	"judge_model" text DEFAULT 'typesafe/jev-1.16' NOT NULL,
 	"builder_model" text,
 	"admit_new_users" boolean DEFAULT false NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

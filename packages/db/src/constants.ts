@@ -77,7 +77,7 @@ export type ReviewedVerdict = (typeof REVIEWED_VERDICTS)[number];
 export const DEFAULT_CRITERION_FAIL_BELOW = 0.2;
 export const DEFAULT_CRITERION_PASS_ABOVE = 0.8;
 export const CRITERION_DESCRIPTION_MAX_LENGTH = 2000;
-export const DEFAULT_JUDGE_MODEL = "typesafe/jev-1.13";
+export const DEFAULT_JUDGE_MODEL = "typesafe/jev-1.16";
 
 export const SCHEDULE_FREQUENCIES = [
   "hourly",

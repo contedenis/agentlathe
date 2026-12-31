@@ -25,7 +25,7 @@ import {
   previousRangeStart,
   rangeHref,
 } from "@/lib/metrics-range";
-import { estimateCostUsd, getOpenRouterModels } from "@/lib/openrouter-models";
+import { estimateCostUsd, getProviderModels } from "@/lib/provider-models";
 import { getAgentMetricsData } from "@/lib/queries-metrics";
 import { sourceLabel } from "@/lib/run-sources";
 
@@ -40,7 +40,7 @@ export default async function AgentMetricsPage({
   const range = parseMetricsRange(rawParams);
   const [data, models] = await Promise.all([
     getAgentMetricsData(id, range),
-    getOpenRouterModels(),
+    getProviderModels(),
   ]);
   if (!data) notFound();
 

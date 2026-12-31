@@ -1,13 +1,20 @@
 "use client";
 
-import { DEFAULT_JUDGE_MODEL } from "@agentlathe/db/constants";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  useState,
+  useTransition,
+} from "react";
 import { toast } from "sonner";
+import { ModelCombobox } from "@/components/forms/model-combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import type { JudgeService } from "@/lib/judge";
 import { apiRequest } from "@/lib/mutate";
+import type { ModelOption } from "@/lib/provider-models";
 
 export type AppSettings = {
   trackDashboardRuns: boolean;
@@ -41,12 +48,53 @@ export const SOURCES = [
   },
 ] as const;
 
+function ModelSetting({
+  models,
+  onChange,
+  onCommit,
+  ...field
+}: {
+  id: string;
+  value: string;
+  placeholder: string;
+  disabled: boolean;
+  models: ModelOption[];
+  onChange: (value: string) => void;
+  onCommit: (value: string) => void;
+}) {
+  const input = {
+    ...field,
+    className: "font-mono text-xs",
+    onBlur: (e: FocusEvent<HTMLInputElement>) =>
+      onCommit(e.currentTarget.value),
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+      const picking = e.currentTarget.hasAttribute("aria-activedescendant");
+      if (e.key === "Enter" && !picking) e.currentTarget.blur();
+    },
+  };
+  return models.length > 0 ? (
+    <ModelCombobox
+      {...input}
+      models={models}
+      required={false}
+      onChange={onChange}
+      onPick={onCommit}
+    />
+  ) : (
+    <Input {...input} onChange={(e) => onChange(e.target.value)} />
+  );
+}
+
 export function TrackingToggles({
   initial,
-  judgeHost,
+  judge,
+  models,
+  judgeModels,
 }: {
   initial: AppSettings;
-  judgeHost: string;
+  judge: JudgeService;
+  models: ModelOption[];
+  judgeModels: ModelOption[];
 }) {
   const router = useRouter();
   const [settings, setSettings] = useState(initial);
@@ -103,8 +151,8 @@ export function TrackingToggles({
     void save({ transcriptTtlDays: parsed });
   }
 
-  function commitJudgeModel() {
-    const trimmed = judgeModelText.trim();
+  function commitJudgeModel(text: string) {
+    const trimmed = text.trim();
     if (trimmed === "") {
       setJudgeModelText(settings.judgeModel);
       toast.error("The judge model cannot be empty.");
@@ -115,8 +163,8 @@ export function TrackingToggles({
     void save({ judgeModel: trimmed });
   }
 
-  function commitBuilderModel() {
-    const trimmed = builderModelText.trim();
+  function commitBuilderModel(text: string) {
+    const trimmed = text.trim();
     setBuilderModelText(trimmed);
     if (trimmed === (settings.builderModel ?? "")) return;
     void save({ builderModel: trimmed || null });
@@ -194,37 +242,43 @@ export function TrackingToggles({
 
       <div className="flex flex-col gap-1.5 border-t pt-4">
         <Label htmlFor="judgeModel">Judge model</Label>
-        <Input
+        <ModelSetting
           id="judgeModel"
           value={judgeModelText}
-          placeholder={DEFAULT_JUDGE_MODEL}
+          models={judgeModels}
+          placeholder={settings.judgeModel}
           disabled={pending}
-          onChange={(e) => setJudgeModelText(e.target.value)}
-          onBlur={commitJudgeModel}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-          }}
-          className="font-mono text-xs"
+          onChange={setJudgeModelText}
+          onCommit={commitJudgeModel}
         />
         <span className="text-xs text-muted-foreground">
-          Jev model used to judge runs against criteria, served by{" "}
-          <span className="font-mono">{judgeHost}</span>.
+          {judge.known ? (
+            <>
+              Decision model used to judge runs against criteria, served by{" "}
+              <span className="font-mono">{judge.host}</span>.
+            </>
+          ) : (
+            <>
+              <span className="font-mono">{judge.host}</span> is not known to
+              serve decision models. If evaluating runs fails, set{" "}
+              <span className="font-mono">JUDGE_URL</span> and{" "}
+              <span className="font-mono">JUDGE_API_KEY</span> to an endpoint
+              that does.
+            </>
+          )}
         </span>
       </div>
 
       <div className="flex flex-col gap-1.5 border-t pt-4">
         <Label htmlFor="builderModel">Builder model</Label>
-        <Input
+        <ModelSetting
           id="builderModel"
           value={builderModelText}
+          models={models}
           placeholder="none"
           disabled={pending}
-          onChange={(e) => setBuilderModelText(e.target.value)}
-          onBlur={commitBuilderModel}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-          }}
-          className="font-mono text-xs"
+          onChange={setBuilderModelText}
+          onCommit={commitBuilderModel}
         />
         <span className="text-xs text-muted-foreground">
           Model the agent builder thinks with, by its ID at your provider. Empty

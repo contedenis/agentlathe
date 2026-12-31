@@ -34,7 +34,7 @@ const migrationsFolder = fileURLToPath(
 );
 
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
-const DATED_MODEL = "typesafe/jev-1.13-20260917";
+const DATED_MODEL = "typesafe/jev-1.16-20261216";
 
 type DecisionQuestion = {
   type: string;
@@ -470,9 +470,9 @@ describe("evaluators: criteria, the judge client and manual evaluation (requires
       expect(res.status).toBe(200);
       expect(requests).toHaveLength(1);
       const [sent] = requests;
-      expect(sent.url).toBe("/api/alpha/decisions");
+      expect(sent.url).toBe("/api/v1/decisions");
       expect(sent.authorization).toBe("Bearer test-key");
-      expect(sent.body.model).toBe("typesafe/jev-1.13");
+      expect(sent.body.model).toBe("typesafe/jev-1.16");
       const questions = Object.values(sent.body.questions);
       expect(questions).toHaveLength(3);
       expect(questions.every((question) => question.type === "noul")).toBe(
@@ -644,7 +644,7 @@ describe("evaluators: criteria, the judge client and manual evaluation (requires
       for (const row of rows) {
         expect(row.status).toBe("error");
         expect(row.error).toBe(
-          "the configured provider does not serve the Decisions API; set JUDGE_URL and JUDGE_API_KEY to a Jev endpoint",
+          "the configured provider does not serve the Decisions API; set JUDGE_URL and JUDGE_API_KEY to an endpoint that does",
         );
       }
     });
@@ -949,7 +949,7 @@ describe("evaluators: criteria, the judge client and manual evaluation (requires
       const initial = await (
         await settingsRoute.GET(new Request("http://test/api/settings"))
       ).json();
-      expect(initial.judgeModel).toBe("typesafe/jev-1.13");
+      expect(initial.judgeModel).toBe("typesafe/jev-1.16");
 
       const patched = await settingsRoute.PATCH(
         jsonRequest("http://test/api/settings", "PATCH", {
@@ -983,7 +983,7 @@ describe("evaluators: criteria, the judge client and manual evaluation (requires
       ).toBe(400);
       await settingsRoute.PATCH(
         jsonRequest("http://test/api/settings", "PATCH", {
-          judgeModel: "typesafe/jev-1.13",
+          judgeModel: "typesafe/jev-1.16",
         }),
       );
     });

@@ -1,7 +1,7 @@
 import { db, mcpServers } from "@agentlathe/db";
 import { discoverMcpTools } from "@agentlathe/runner";
 import { eq } from "drizzle-orm";
-import { getOpenRouterModels } from "@/lib/openrouter-models";
+import { getProviderModels } from "@/lib/provider-models";
 import { getAgentFormCatalogs } from "@/lib/queries";
 import { listCollectionOptions } from "@/lib/queries-knowledge";
 
@@ -65,7 +65,7 @@ const MODEL_MATCHES = 20;
 
 export async function searchModels(query: string) {
   const needle = query.trim().toLowerCase();
-  const models = await getOpenRouterModels();
+  const models = await getProviderModels();
   return models
     .filter(
       (model) =>

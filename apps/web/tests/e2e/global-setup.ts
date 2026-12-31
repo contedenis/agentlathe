@@ -25,7 +25,7 @@ async function signInAdmin(): Promise<void> {
   await browser.close();
 }
 
-function requireOpenRouterKey(): string {
+function requireProviderKey(): string {
   if (process.env.PROVIDER_API_KEY) return process.env.PROVIDER_API_KEY;
   const envFile = here("../../.env.local");
   if (existsSync(envFile)) {
@@ -77,7 +77,7 @@ export default async function globalSetup() {
     }
   } catch {}
 
-  const apiKey = requireOpenRouterKey();
+  const apiKey = requireProviderKey();
 
   const [container, dex] = await Promise.all([
     new PostgreSqlContainer("pgvector/pgvector:0.8.6-pg16-trixie").start(),

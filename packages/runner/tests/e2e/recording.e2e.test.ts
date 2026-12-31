@@ -15,7 +15,7 @@ const migrationsFolder = fileURLToPath(
   new URL("../../../db/drizzle", import.meta.url),
 );
 
-function requireOpenRouterKey(): void {
+function requireProviderKey(): void {
   if (process.env.PROVIDER_API_KEY) return;
   const envFile = fileURLToPath(
     new URL("../../../../apps/web/.env.local", import.meta.url),
@@ -43,7 +43,7 @@ let db: typeof import("@agentlathe/db");
 let runner: typeof import("@agentlathe/runner");
 
 beforeAll(async () => {
-  requireOpenRouterKey();
+  requireProviderKey();
 
   container = await new PostgreSqlContainer(
     "pgvector/pgvector:0.8.6-pg16-trixie",

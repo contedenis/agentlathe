@@ -7,7 +7,7 @@
 
 agentlathe is a self-hosted workshop for AI agents — no code required. Agents live in Postgres and are materialized at runtime as [AI SDK](https://ai-sdk.dev) `ToolLoopAgent`s, then exposed on four surfaces: the Playground, a **chat** at `/chat` for the people you publish agents to, an **OpenAI-compatible API** at `/v1`, and an **MCP endpoint per agent**. Every call becomes a **run** you can open, read and annotate, whatever client made it.
 
-Models come from any **OpenAI-compatible provider**. The default is [OpenRouter](https://openrouter.ai) — one key, and an agent references any model in its catalog by slug (e.g. `anthropic/claude-opus-4.8`) — but `PROVIDER_BASE_URL` points the instance straight at OpenAI, Anthropic's OpenAI-compatible endpoint, or a local Ollama/LiteLLM/vLLM just as well.
+Models come from any **OpenAI-compatible provider**. The default is [OpenRouter](https://openrouter.ai) — one key, and an agent references any model in its catalog by slug (e.g. `anthropic/claude-opus-4.8`) — and it is the one everything works with. `PROVIDER_BASE_URL` points the instance at another endpoint instead, such as a local Ollama or LM Studio, where some features need setting up and a few are missing: see [what works with each provider](docs/DEPLOYMENT.md#model-provider).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
@@ -27,7 +27,7 @@ Reviewing a run is the half that is hard to do without a tool: what the agent lo
   <img alt="A chat run of Support coordinator started by Maya Chen: her thumbs down and comment with a Mark reviewed button, the tool calls of the turn, and the judge's verdict on each of the agent's criteria, one waiting for a human review and one passed." src="docs/images/run-review-light.png">
 </picture>
 
-Reading every run doesn't scale, so agents can also carry **criteria**: yes/no questions — "did it avoid promising a refund it couldn't confirm?" — that a judge model answers about each recorded run. A fix note turns into a criterion in one click, checked on the spot against the run it came from. Verdicts the judge is unsure about land in a review queue, your review overrides the judge, and the metrics compare each criterion's pass rate across agent versions, so you can see whether the change you made actually helped. The judge is TypeSafe's Jev — through OpenRouter by default, or straight from TypeSafe or any other host that serves it — which costs a fraction of a cent per run.
+Reading every run doesn't scale, so agents can also carry **criteria**: yes/no questions — "did it avoid promising a refund it couldn't confirm?" — that a judge model answers about each recorded run. A fix note turns into a criterion in one click, checked on the spot against the run it came from. Verdicts the judge is unsure about land in a review queue, your review overrides the judge, and the metrics compare each criterion's pass rate across agent versions, so you can see whether the change you made actually helped. The judge is TypeSafe's Jev — through OpenRouter by default, or straight from TypeSafe or any other host that serves it — which costs a fraction of a cent per run, or OpenAI's own when OpenAI is your provider.
 
 Fixing it does not touch the people using it. What you change in an agent is a **draft**: you talk to it next to the editor while everyone else keeps getting the published agent, review what changes, and publish. Every published version stays in a history you can go back to.
 
@@ -85,7 +85,7 @@ One more thing that belongs up here: agentlathe is **built and maintained by one
 - **pnpm 10** (`packageManager` pins `pnpm@10.24.0`) — Node 22/24 ship Corepack, so `corepack enable` is enough; Node 25+ dropped it, install pnpm another way (e.g. `npm install -g pnpm`) instead
 - **Postgres 16+**, or Docker if you let the compose stack provide it — Postgres is the only supported database. The [pgvector](https://github.com/pgvector/pgvector) extension is optional and makes knowledge search faster; the compose image includes it
 - An **OpenID Connect identity provider** for sign-in: your Google Workspace, Microsoft Entra ID, Okta, Keycloak or similar. To try agentlathe on your machine you need none: the compose file includes a [Dex](https://dexidp.io) with test users (see [Try it locally](#try-it-locally))
-- An **API key for your model provider** — OpenRouter by default, or any OpenAI-compatible endpoint (OpenAI, Anthropic's compatibility endpoint, Ollama, LiteLLM, vLLM) pointed at with `PROVIDER_BASE_URL`. Evaluating runs against criteria needs a Jev endpoint: OpenRouter's Decisions API with the same key by default, or `JUDGE_URL` + `JUDGE_API_KEY` for TypeSafe's own API or another host (see `.env.example`). Knowledge collections need the provider to serve an embeddings endpoint too, which OpenRouter does (`EMBEDDING_MODEL`, default `openai/text-embedding-3-small`)
+- An **API key for your model provider** — OpenRouter by default, or another OpenAI-compatible endpoint pointed at with `PROVIDER_BASE_URL` ([what works with each](docs/DEPLOYMENT.md#model-provider)). Evaluating runs against criteria needs a judge: OpenRouter's and OpenAI's work with the same key, and anything else needs `JUDGE_URL` + `JUDGE_API_KEY` for TypeSafe's own API or another host (see `.env.example`). Knowledge collections need the provider to serve an embeddings endpoint too, which OpenRouter does (`EMBEDDING_MODEL`, default `openai/text-embedding-3-small`)
 
 ## Quickstart
 
@@ -153,7 +153,7 @@ The example tools it creates point at a **public echo service** (httpbingo.org) 
 
 The `app` container is the Next.js standalone output, without pnpm or the workspace source — so `docker compose exec app pnpm ...` will not work. For anything that needs the toolchain, use a checkout with `pnpm install`.
 
-To point at something other than OpenRouter, set `PROVIDER_BASE_URL` in `.env` (see `.env.example`) — compose forwards it to the app. The judge that evaluates runs is not OpenAI-compatible, so that endpoint will not serve it: set `JUDGE_URL` and `JUDGE_API_KEY` too if you use criteria.
+To point at something other than OpenRouter, set `PROVIDER_BASE_URL` in `.env` (see `.env.example`) — compose forwards it to the app. The judge that evaluates runs is not part of the OpenAI-compatible API, so few endpoints serve one: with anything but OpenAI, set `JUDGE_URL` and `JUDGE_API_KEY` too if you use criteria. [Model provider](docs/DEPLOYMENT.md#model-provider) lists what else changes.
 
 To stop the stack, `docker compose down` (`docker compose --profile dev-idp down` if Dex is running). That keeps the `postgres_data` volume, so your agents and runs survive a restart — which also means **it keeps the password Postgres was initialized with**: change `POSTGRES_PASSWORD` in `.env` after the first run and the app will fail to authenticate against a database that never saw the new value. To start clean, delete the volume too:
 
@@ -201,7 +201,7 @@ The full manual — building agents, HTTP tools, MCP servers, skills and their s
 
 ## Recording and privacy
 
-Two things get stored and they are governed separately: the **run** (one row of metadata, no message content) and the **transcript** (the actual messages). The default is that your own experiments and the chat are recorded, and `/v1` and MCP traffic is not, until you switch it on per agent.
+Two things get stored and they are governed separately: the **run** (one row of metadata, no message content) and the **transcript** (the actual messages). The default is that your own experiments and the chat are recorded, and `/v1` and MCP traffic is not: an admin turns it on in **Settings**, and its messages are kept only for the agents that opt in.
 
 **Transcripts are stored verbatim. There is no redaction.** If a caller sends an API key or a customer's email in a message, that is what lands in your database, in plaintext. Turning on recording for an agent that serves real users is a decision about their data, not just yours.
 
@@ -209,7 +209,7 @@ Agents with memory also keep what they saved, with no TTL and no redaction; a se
 
 Knowledge documents are kept in full, also with no TTL and no redaction, and their text is sent to the embedding provider to be indexed.
 
-When an agent has criteria, its stored transcripts are also sent to the judge (TypeSafe's Jev, through OpenRouter's Decisions API or the host `JUDGE_URL` names) to be evaluated.
+When an agent has criteria, its stored transcripts are also sent to the judge (TypeSafe's Jev, through OpenRouter's Decisions API or the host `JUDGE_URL` names, or OpenAI's when it is your provider) to be evaluated.
 
 When you use the agent builder, the names and descriptions of what the instance has, and the notes, verdicts and transcripts of the agent it improves, are sent to the builder's model at your provider.
 
@@ -263,7 +263,7 @@ agentlathe has a single maintainer and no review commitments — read [CONTRIBUT
 
 Where the design is headed. No dates, no commitment — see [Project status](#project-status).
 
-- **Native provider support.** Single-provider setups already connect directly — `PROVIDER_BASE_URL` + `PROVIDER_API_KEY` point the instance at OpenAI, Anthropic's OpenAI-compatible endpoint, or a local Ollama instead of OpenRouter. What remains is native support where a compatibility layer falls short (Anthropic's Messages API), and graceful handling of `/models` endpoints that lack OpenRouter's metadata (context limits, pricing).
+- **Native provider support.** Another OpenAI-compatible endpoint already connects with `PROVIDER_BASE_URL` + `PROVIDER_API_KEY`, [with some limits](docs/DEPLOYMENT.md#model-provider). What remains is native support where a compatibility layer falls short (Anthropic's Messages API), and graceful handling of `/models` endpoints that lack OpenRouter's metadata (context limits, prices, what each model reads) beyond the providers listed there.
 
 ## License
 

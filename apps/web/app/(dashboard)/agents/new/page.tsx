@@ -2,7 +2,7 @@ import { getSettings } from "@agentlathe/db";
 import { fallbackContextLimit } from "@agentlathe/runner";
 import { AgentFormWithBuilder } from "@/components/forms/agent-form-with-builder";
 import { PageHeader } from "@/components/page-header";
-import { getOpenRouterModels } from "@/lib/openrouter-models";
+import { getProviderModels } from "@/lib/provider-models";
 import { getAgentFormCatalogs } from "@/lib/queries";
 import { listGroupOptions } from "@/lib/queries-groups";
 import { listCollectionOptions } from "@/lib/queries-knowledge";
@@ -11,7 +11,7 @@ export default async function NewAgentPage() {
   const [catalogs, collections, models, settings, groups] = await Promise.all([
     getAgentFormCatalogs(),
     listCollectionOptions(),
-    getOpenRouterModels(),
+    getProviderModels(),
     getSettings(),
     listGroupOptions(),
   ]);

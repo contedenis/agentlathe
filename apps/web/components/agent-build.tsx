@@ -22,7 +22,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import type { DraftField } from "@/lib/draft-changes";
 import { fmt } from "@/lib/format";
-import type { ModelOption } from "@/lib/openrouter-models";
+import type { ModelOption } from "@/lib/provider-models";
 import { type AgentDraftEditor, MAX_STEPS } from "@/lib/use-agent-draft";
 import { cn } from "@/lib/utils";
 

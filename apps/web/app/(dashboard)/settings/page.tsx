@@ -2,11 +2,16 @@ import { getSettings } from "@agentlathe/db";
 import { PageHeader } from "@/components/page-header";
 import { TrackingToggles } from "@/components/tracking-toggles";
 import { requireAdminPage } from "@/lib/auth";
-import { judgeHost } from "@/lib/judge";
+import { effectiveJudgeModel, judgeService } from "@/lib/judge";
+import { getJudgeModels, getProviderModels } from "@/lib/provider-models";
 
 export default async function SettingsPage() {
   await requireAdminPage();
-  const settings = await getSettings();
+  const [settings, models, judgeModels] = await Promise.all([
+    getSettings(),
+    getProviderModels(),
+    getJudgeModels(),
+  ]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -20,10 +25,19 @@ export default async function SettingsPage() {
           What to record
         </h2>
         <p className="mt-1 mb-4 text-[12.5px] text-muted-foreground">
-          One row per run. Messages are stored too: always for the Playground
-          and schedules, and for API and MCP calls only on agents that opt in.
+          One row per run. Messages are stored too: always for the Playground,
+          the chat and schedules, and for API and MCP calls only on agents that
+          opt in.
         </p>
-        <TrackingToggles initial={settings} judgeHost={judgeHost()} />
+        <TrackingToggles
+          initial={{
+            ...settings,
+            judgeModel: effectiveJudgeModel(settings.judgeModel),
+          }}
+          judge={judgeService()}
+          models={models}
+          judgeModels={judgeModels}
+        />
       </section>
     </div>
   );

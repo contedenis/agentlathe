@@ -29,7 +29,7 @@ import { isUuid } from "@/lib/api-helpers";
 import { getAgentFailures } from "@/lib/failures";
 import { MEMORY_SCOPE_LABEL } from "@/lib/memory-rules";
 import { memoryConfigOf } from "@/lib/memory-settings";
-import { getOpenRouterModels } from "@/lib/openrouter-models";
+import { getProviderModels } from "@/lib/provider-models";
 import {
   agentWasUsed,
   getAgentCriteria,
@@ -86,7 +86,7 @@ export default async function AgentDetailPage({
     countRunWarnings(id),
     getAgentFormCatalogs(id),
     listCollectionOptions(),
-    getOpenRouterModels(),
+    getProviderModels(),
     getSettings(),
     listGroupOptions(),
     listAgentChatGroupIds(id),

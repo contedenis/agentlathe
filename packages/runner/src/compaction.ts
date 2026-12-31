@@ -1,7 +1,7 @@
 import { MEMORY_ENTRY_MAX_LENGTH } from "@agentlathe/db";
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import { buildProvider } from "./helpers";
+import { buildJsonModel } from "./json-model";
 
 export type CompactionEntry = {
   shortId: string;
@@ -134,7 +134,7 @@ export async function planCompaction({
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const result = await generateText({
-        model: buildProvider(model),
+        model: buildJsonModel(model),
         output: Output.object({ schema: compactionSchema }),
         prompt: rejection
           ? `${prompt}\n\nYour previous answer was rejected: ${rejection} Answer again.`

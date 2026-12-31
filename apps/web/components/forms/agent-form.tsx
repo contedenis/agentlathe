@@ -51,7 +51,7 @@ import {
   memoryConfigError,
 } from "@/lib/memory-settings";
 import { apiRequest } from "@/lib/mutate";
-import type { ModelOption } from "@/lib/openrouter-models";
+import type { ModelOption } from "@/lib/provider-models";
 import { useTokenCount } from "@/lib/use-token-count";
 
 export const SystemPromptCanvas = dynamic(

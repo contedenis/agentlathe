@@ -76,7 +76,7 @@ function json(res: ServerResponse, status: number, body: unknown) {
 
 function answering(res: ServerResponse, request: DecisionsRequest) {
   json(res, 200, {
-    model: "typesafe/jev-1.13-20260917",
+    model: "typesafe/jev-1.16-20261216",
     answers: Object.fromEntries(
       Object.entries(request.questions).map(([id, question]) => [
         id,
@@ -140,7 +140,7 @@ function route(req: IncomingMessage, res: ServerResponse) {
   });
   req.on("end", () => {
     const body = JSON.parse(raw);
-    if (req.url?.endsWith("/alpha/decisions")) {
+    if (req.url?.endsWith("/v1/decisions")) {
       decisionsRequests.push(body);
       handleDecisions(body, res);
       return;

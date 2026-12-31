@@ -27,7 +27,11 @@ import {
   previousRangeStart,
   rangeHref,
 } from "@/lib/metrics-range";
-import { estimateCostUsd, getOpenRouterModels } from "@/lib/openrouter-models";
+import {
+  estimateCostUsd,
+  getProviderModels,
+  PRICE_SOURCE,
+} from "@/lib/provider-models";
 import { getMetricsData } from "@/lib/queries-metrics";
 import { scheduleRetentionSweep } from "@/lib/retention";
 import { sourceLabel } from "@/lib/run-sources";
@@ -67,7 +71,7 @@ export default async function MetricsPage({
       evaluation,
     },
     models,
-  ] = await Promise.all([getMetricsData(range), getOpenRouterModels()]);
+  ] = await Promise.all([getMetricsData(range), getProviderModels()]);
 
   scheduleRetentionSweep(settings);
 
@@ -178,7 +182,7 @@ export default async function MetricsPage({
               sub={
                 totalCost === null
                   ? "no published price"
-                  : "estimated with provider-published prices"
+                  : `estimated with ${PRICE_SOURCE}`
               }
             />
           </div>
@@ -351,10 +355,9 @@ export default async function MetricsPage({
                     <TableHead>
                       <MetricHint label="Cost">
                         <span>
-                          Estimated with the prices the provider's catalog
-                          publishes for the agent's model. If the model
-                          publishes no price, it shows a dash instead of
-                          inventing a number.
+                          Estimated with {PRICE_SOURCE} for the agent's model.
+                          If the model has no price there, it shows a dash
+                          instead of inventing a number.
                         </span>
                       </MetricHint>
                     </TableHead>

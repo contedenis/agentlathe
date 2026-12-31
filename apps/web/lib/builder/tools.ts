@@ -4,7 +4,7 @@ import { ne } from "drizzle-orm";
 import { z } from "zod";
 import { criterionDraftSchema } from "@/app/api/agents/[id]/criteria/schema";
 import { skillCreateSchema } from "@/app/api/skills/schema";
-import { getOpenRouterModels } from "@/lib/openrouter-models";
+import { getProviderModels } from "@/lib/provider-models";
 import type { AgentContext } from "./agent-context";
 import {
   type BuilderCatalog,
@@ -33,7 +33,7 @@ async function proposalContext(
       .select({ name: agents.name, slug: agents.slug })
       .from(agents)
       .where(selfId ? ne(agents.id, selfId) : undefined),
-    getOpenRouterModels(),
+    getProviderModels(),
   ]);
   return {
     catalog,

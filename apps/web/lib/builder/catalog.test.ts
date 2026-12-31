@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/queries", () => ({ getAgentFormCatalogs: vi.fn() }));
 vi.mock("@/lib/queries-knowledge", () => ({ listCollectionOptions: vi.fn() }));
-vi.mock("@/lib/openrouter-models", () => ({ getOpenRouterModels: vi.fn() }));
+vi.mock("@/lib/provider-models", () => ({ getProviderModels: vi.fn() }));
 
-import { getOpenRouterModels } from "@/lib/openrouter-models";
+import { getProviderModels } from "@/lib/provider-models";
 import { getAgentFormCatalogs } from "@/lib/queries";
 import { listCollectionOptions } from "@/lib/queries-knowledge";
 import { loadBuilderCatalog, searchModels } from "./catalog";
@@ -102,7 +102,7 @@ describe("loadBuilderCatalog", () => {
 
 describe("searchModels", () => {
   it("matches the id or the name, case-insensitively, and returns at most twenty", async () => {
-    vi.mocked(getOpenRouterModels).mockResolvedValue([
+    vi.mocked(getProviderModels).mockResolvedValue([
       ...Array.from({ length: 30 }, (_, n) => ({
         id: `vendor/sonnet-${n}`,
         name: `Sonnet ${n}`,

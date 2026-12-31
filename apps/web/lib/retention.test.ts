@@ -26,7 +26,7 @@ const settings: AppSettings = {
   trackChatRuns: true,
   agentRunTtlDays: 90,
   transcriptTtlDays: 14,
-  judgeModel: "typesafe/jev-1.13",
+  judgeModel: "typesafe/jev-1.16",
   builderModel: null,
   admitNewUsers: false,
 };

@@ -16,7 +16,7 @@ import { TabsContent } from "@/components/ui/tabs";
 import type { DraftState } from "@/lib/agent-drafts";
 import type { AgentDraft as AgentProposalDraft } from "@/lib/builder/proposal";
 import { apiRequest } from "@/lib/mutate";
-import type { ModelOption } from "@/lib/openrouter-models";
+import type { ModelOption } from "@/lib/provider-models";
 import type { DraftTests } from "@/lib/test-outcomes";
 import { useAgentDraft } from "@/lib/use-agent-draft";
 

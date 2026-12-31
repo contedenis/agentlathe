@@ -35,9 +35,9 @@ A line under the message box says so, always. Editors and admins can review ever
 
 ## Attachments
 
-The chat, the Playground and `/v1` take images (PNG, JPEG, GIF, WebP), PDFs and text files (.txt, .md), up to 20 MB each and 10 to a message. In the chat and the Playground, **Attach** (📎) uploads them; the button only offers images when the agent's model reads them.
+The chat, the Playground and `/v1` take images (PNG, JPEG, GIF, WebP), PDFs and text files (.txt, .md), up to 20 MB each. In the chat and the Playground, a message takes up to 10, and **Attach** (📎) uploads them; the button only offers images when the agent's model reads them.
 
-- An image goes to the model as an image. A PDF goes whole to a model that says it reads files, and as its extracted text to any other; a text file always goes as text. What a model reads comes from the provider's `/models` (`input_modalities`, as OpenRouter publishes it); a model the provider says nothing about is sent images and gets PDFs as text.
+- An image goes to the model as an image. A PDF goes whole to a model that says it reads files, and as its extracted text to any other; a text file always goes as text. What a model reads comes from the provider's `/models` (`input_modalities`, as OpenRouter publishes it), or from a public list for [some other providers](DEPLOYMENT.md#model-provider); a model neither describes is sent images and gets PDFs as text.
 - On `/v1`, send OpenAI content parts: `{"type": "image_url", "image_url": {"url": "data:image/png;base64,…"}}` or an `https` URL, and `{"type": "file", "file": {"filename": "invoice.pdf", "file_data": "data:application/pdf;base64,…"}}`. An `https` image URL goes to the provider as it is, and the provider downloads it; agentlathe never does. An `http` URL, a `file_id`, a file of another type, or an image for a model that cannot read one is a 400.
 - The run page shows the files a run was given, to editors and admins: an `https` image as a link, without loading it. They are kept while the chat or the run's transcript is, and deleted within a day once nothing refers to them.
 
@@ -371,6 +371,8 @@ Search is the same with or without the Postgres [pgvector](https://github.com/pg
 
 ## Metrics
 
+**Metrics** (`/metrics`) shows, for the range you pick, how many runs came in and how many failed, how long they take (the typical one and the slowest 5%), their tokens and what they cost, for the instance, per agent and per tool. The cost is an estimate from the prices the provider publishes, or from a public list for [some other providers](DEPLOYMENT.md#model-provider); a model with no known price shows a dash. An agent's own page (`/metrics/[id]`) adds what it used and how its versions compare.
+
 Three tables, deliberately separated:
 
 - **`agent_runs`** — one row per call: agent, source (`dashboard` / `v1` / `mcp` / `schedule` / `chat` / `draft`), status, `thread_id`, `subject_id`, model, duration, steps, tool calls, in/out tokens, approvals requested and granted, error. **No message content.**
@@ -387,7 +389,7 @@ curl -X PATCH http://localhost:3000/api/settings \
   -d '{ "trackV1Runs": true, "agentRunTtlDays": 30, "transcriptTtlDays": 7 }'
 ```
 
-Retention is TTL-based and swept lazily, when a page that shows runs loads and about every ten minutes while a [scheduler](#schedules) runs: runs and transcripts are both kept **180 days** by default. `agentRunTtlDays` and `transcriptTtlDays` are configurable separately, through that same `PATCH` or on **Settings**. A run takes its transcript with it, so to keep transcripts longer raise both. Deleting an agent deletes its runs, criteria, versions, schedules and memory; deleting a run deletes its transcript, notes and verdicts. Agent versions have no TTL.
+Retention is TTL-based and swept lazily, when a page that shows runs loads and about every ten minutes while a [scheduler](#schedules) runs: runs and transcripts are both kept **180 days** by default. `agentRunTtlDays` and `transcriptTtlDays` are configurable separately, through that same `PATCH` or on **Settings**. A run takes its transcript with it, so to keep transcripts longer raise both; 0 keeps them with no limit. Deleting an agent deletes its runs, criteria, versions, schedules and memory; deleting a run deletes its transcript, notes and verdicts. Agent versions have no TTL.
 
 **Evaluation.** When an agent has [criteria](#criteria), its metrics page (`/metrics/[id]`) has an Evaluation section for the selected range, and `/metrics` shows the overall pass rate, the runs awaiting review (all of them, not only those in the range, linking to the same queue in the runs list) and a pass-rate column per agent. Everything follows the criteria counting rules: your review overrides the judge, unreviewed needs-review, not-applicable, skipped and errored verdicts stay out of the rate, and only verdicts given to the criterion's current question count.
 
@@ -417,7 +419,7 @@ The Home page surfaces a **"Needs attention"** list — runs that failed, carry 
 
 ## Criteria
 
-A criterion is a yes/no question a judge (TypeSafe's Jev, through OpenRouter's Decisions API by default) answers about every run of an agent. Manage them in the **Evaluation** tab of the agent page.
+A criterion is a yes/no question a judge (TypeSafe's Jev through OpenRouter by default) answers about every run of an agent. Manage them in the **Evaluation** tab of the agent page.
 
 Writing one:
 
@@ -448,9 +450,11 @@ Each criterion shows its pass rate over the runs of the last 30 days (pass / (pa
 
 **Copy from agent…** copies selected criteria from another agent. The copies are independent of the originals.
 
-**Evaluation** runs automatically once a run's transcript is stored, unless you switch off "Evaluate new runs automatically" in the agent's **Settings** tab, under **Recording and evaluation** next to "Record external traffic" (`autoEvaluate` on the agent API; the Evaluation tab says which way it is set). Only runs with a stored transcript can be judged, so /v1 and MCP runs need the agent's traffic recording on. **Re-evaluate recent runs** judges the agent's latest runs again and reports the totals (a human review is kept unless the criterion's question was edited since). If the judge endpoint does not serve the Decisions API, or the key or judge model is wrong, the tab shows the last evaluation error. The judge model is set under **Settings** ("Judge model", default `typesafe/jev-1.13`, or `judgeModel` in `PATCH /api/settings`), which also shows the host the judge is called on.
+**Evaluation** runs automatically once a run's transcript is stored, unless you switch off "Evaluate new runs automatically" in the agent's **Settings** tab, under **Recording and evaluation** next to "Record external traffic" (`autoEvaluate` on the agent API; the Evaluation tab says which way it is set). Only runs with a stored transcript can be judged, so /v1 and MCP runs need the agent's traffic recording on. **Re-evaluate recent runs** judges the agent's latest runs again and reports the totals (a human review is kept unless the criterion's question was edited since). If the judge endpoint does not serve the Decisions API, or the key or judge model is wrong, the tab shows the last evaluation error. The judge model is set under **Settings** ("Judge model", default `typesafe/jev-1.16`, or `judgeModel` in `PATCH /api/settings`), which also shows the host the judge is called on.
 
-**Another judge endpoint.** By default the judge is OpenRouter's Decisions API, reached with `PROVIDER_API_KEY`. If `PROVIDER_BASE_URL` points somewhere else (OpenAI, Ollama, vLLM), that endpoint does not serve the judge and evaluations fail until you set the two variables below. To call Jev somewhere else, set two env vars: `JUDGE_URL`, the full endpoint, and `JUDGE_API_KEY`, its key. For TypeSafe's own API that is `https://api.typesafe.ai/v1/systemone`, with the judge model set to a TypeSafe id such as `jev-latest`. Any host that speaks the same Decisions / System One API works the same way (AIMLAPI, a LiteLLM proxy). `JUDGE_URL` without `JUDGE_API_KEY` refuses to call: the provider key is never sent to another host. `JUDGE_API_KEY` on its own keeps OpenRouter and only bills judge calls to a different key.
+**Another judge endpoint.** By default the judge is OpenRouter's Decisions API, reached with `PROVIDER_API_KEY`, and **Judge model**, on **Settings**, lists every decision model it serves. A few answer other kinds of question and cannot judge criteria: evaluating with one fails, and the error says so. If `PROVIDER_BASE_URL` points straight at OpenAI, it is OpenAI's own Decisions API, with the same key and the model `gpt-6-luna`. If it points anywhere else (Ollama, vLLM), that endpoint does not serve a judge and evaluations fail until you set the two variables below. To call Jev somewhere else, set two env vars: `JUDGE_URL`, the full endpoint, and `JUDGE_API_KEY`, its key. For TypeSafe's own API that is `https://api.typesafe.ai/v1/systemone`, with the judge model set to a TypeSafe id such as `jev-latest`. Any host that speaks the same Decisions / System One API works the same way (AIMLAPI, a LiteLLM proxy). `JUDGE_URL` without `JUDGE_API_KEY` refuses to call: the provider key is never sent to another host. `JUDGE_API_KEY` on its own keeps the default judge and only bills its calls to a different key.
+
+**Changing the judge.** Another model gives other probabilities to the same answer, so after changing it check each criterion's thresholds on runs you have already reviewed.
 
 ## Reviewing verdicts
 
@@ -517,7 +521,7 @@ A result is about the agent as it was: when the draft or the published agent cha
 
 The builder is a chat that knows what this instance has and proposes configuration for you to review. It never saves anything: every proposal opens in a form, or in the agent's draft, for you to review.
 
-**Builder model.** The builder uses a model of its own: set "Builder model" under **Settings** to the ID of a model your provider serves (`builderModel` in `PATCH /api/settings`, `null` to turn it off). Until you do, the builder is off. It writes system prompts, so pick a capable model; its calls are billed by your provider like an agent's.
+**Builder model.** The builder uses a model of its own: set "Builder model" under **Settings** to a model your provider serves, picked from the list or typed by its ID (`builderModel` in `PATCH /api/settings`, `null` to turn it off). Until you do, the builder is off. It writes system prompts, so pick a capable model; its calls are billed by your provider like an agent's.
 
 **A new agent.** On **Agents → New agent**, **Describe it to the builder** opens the chat. Say what the agent is for, who calls it and what it must not do. The builder reads the instance's HTTP tools with their input schemas, skills, MCP servers, knowledge collections and agents, and looks up the tools an MCP server offers and the models of your provider. It answers with a card: the model it picked, what it attaches and why, and what the agent would need that the instance does not have yet. **Load into form** fills the agent form; change what you like and save. A proposal that names something that does not exist, a taken name or a model your provider does not serve is sent back to the builder before you see it. Loading a proposal over a form you already edited asks first.
 
@@ -642,7 +646,7 @@ So the default is: your own experiments and the chat are recorded, `/v1` and MCP
 
 Retention is TTL-based and swept lazily (on page loads, and every ten minutes or so while a scheduler runs): both runs and transcripts default to 180 days. Transcripts are the heavy, sensitive half, so they have a retention of their own that you can make shorter. Deleting an agent deletes its runs and its memory, and deleting a run deletes its transcript, notes and verdicts. A verdict outlives the transcript it was judged on, which is why a run older than the transcript TTL can no longer be re-evaluated.
 
-**Evaluated transcripts leave the instance.** When an agent has active criteria, each run that is evaluated (or previewed against a draft criterion) is sent to the judge as text: TypeSafe's Jev, through OpenRouter by default or the host `JUDGE_URL` names. Agents without criteria send nothing, and switching off "Evaluate new runs automatically" limits it to the runs you evaluate by hand.
+**Evaluated transcripts leave the instance.** When an agent has active criteria, each run that is evaluated (or previewed against a draft criterion) is sent to the judge as text: TypeSafe's Jev, through OpenRouter by default or the host `JUDGE_URL` names, or OpenAI when it is your provider. Agents without criteria send nothing, and switching off "Evaluate new runs automatically" limits it to the runs you evaluate by hand.
 
 **Memory has no TTL.** Entries and every past version stay until you delete the memory or its agent: deleting an entry hides it but keeps its history, which can be restored. Forgetting a subject removes that subject's memory and transcripts and, when the subject is a person's id, their chats, folders and ratings and the attachments nothing else uses. Like transcripts, memory is not redacted: the agent's tools refuse an entry that looks like a credential, and nothing else is checked.
 

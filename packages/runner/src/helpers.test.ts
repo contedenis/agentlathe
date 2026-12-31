@@ -1,7 +1,9 @@
+import { ToolLoopAgent } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __resetContextLimitCache,
   buildAuth,
+  buildProvider,
   estimateTokens,
   getContextLimit,
   getInputModalities,
@@ -65,6 +67,41 @@ describe("buildAuth", () => {
       buildAuth({ headers: { Authorization: "AGENTLATHE_SECRET_EMPTY" } }),
     ).toThrowError(/AGENTLATHE_SECRET_EMPTY, which is not set/);
     vi.unstubAllEnvs();
+  });
+});
+
+describe("buildProvider", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("gets the token usage of a stream from a provider that only sends it when asked", async () => {
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      const { stream_options } = JSON.parse(init.body);
+      const chunk = (body: object) =>
+        `data: ${JSON.stringify({ id: "1", created: 1, model: "m", ...body })}\n\n`;
+      return new Response(
+        [
+          chunk({ choices: [{ index: 0, delta: { content: "hi" } }] }),
+          chunk({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }),
+          stream_options?.include_usage
+            ? chunk({
+                choices: [],
+                usage: { prompt_tokens: 100, completion_tokens: 5 },
+              })
+            : "",
+          "data: [DONE]\n\n",
+        ].join(""),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    });
+
+    const agent = new ToolLoopAgent({ model: buildProvider("m") });
+    const result = await agent.stream({ prompt: "hi" });
+    await result.consumeStream();
+
+    expect(await result.usage).toMatchObject({
+      inputTokens: 100,
+      outputTokens: 5,
+    });
   });
 });
 

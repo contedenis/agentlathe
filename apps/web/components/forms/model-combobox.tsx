@@ -1,5 +1,6 @@
 "use client";
 
+import { type ComponentProps, useState } from "react";
 import {
   Combobox,
   ComboboxContent,
@@ -8,7 +9,7 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox";
-import type { ModelOption } from "@/lib/openrouter-models";
+import type { ModelOption } from "@/lib/provider-models";
 
 function formatContextLength(contextLength: number | null): string | null {
   if (!contextLength) return null;
@@ -17,20 +18,22 @@ function formatContextLength(contextLength: number | null): string | null {
     : `${contextLength} ctx`;
 }
 
-const MAX_VISIBLE_MATCHES = 50;
+const MAX_VISIBLE_MATCHES = 100;
 
 export function ModelCombobox({
-  id,
   value,
   onChange,
+  onPick,
   models,
+  ...input
 }: {
-  id?: string;
   value: string;
   onChange: (value: string) => void;
+  onPick?: (value: string) => void;
   models: ModelOption[];
-}) {
-  const query = value.trim().toLowerCase();
+} & Omit<ComponentProps<typeof ComboboxInput>, "value" | "onChange">) {
+  const [typing, setTyping] = useState(false);
+  const query = typing ? value.trim().toLowerCase() : "";
   const matches = query
     ? models.filter((model) => model.id.toLowerCase().includes(query))
     : models;
@@ -39,17 +42,23 @@ export function ModelCombobox({
   return (
     <Combobox
       items={visible.map((model) => model.id)}
+      filter={null}
       inputValue={value}
+      onOpenChange={(open) => {
+        if (!open) setTyping(false);
+      }}
       onInputValueChange={(next, { reason }) => {
+        if (reason === "input-change") setTyping(true);
         if (reason === "input-change" || reason === "item-press")
           onChange(next);
+        if (reason === "item-press") onPick?.(next);
       }}
       openOnInputClick
     >
       <ComboboxInput
-        id={id}
         placeholder="~deepseek/deepseek-v4-flash-latest"
         required
+        {...input}
       />
       <ComboboxContent>
         <ComboboxEmpty>

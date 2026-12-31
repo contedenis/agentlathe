@@ -83,7 +83,30 @@ The [`Dockerfile`](../Dockerfile) builds one image, its `runner` target: the Nex
 
 **Runs are stopped after 30 minutes.** `RUN_TIMEOUT_SECONDS` is how long a run may take before it is stopped and recorded as failed, 1800 by default; raise it for agents that legitimately run longer. Compose reads it from `.env`.
 
-**An endpoint that reports no context sizes needs `CONTEXT_LIMIT_FALLBACK`.** It is the context size, in tokens, assumed for a model whose size the provider's `/models` does not report (Ollama, LiteLLM, vLLM), 128,000 by default. Set it to your smallest such model's context, or long conversations on it end in a provider error instead of being trimmed. Compose reads it from `.env`.
+**An endpoint that reports no context sizes needs `CONTEXT_LIMIT_FALLBACK`.** It is the context size, in tokens, assumed for a model whose size is not known (Ollama, LiteLLM, vLLM), 128,000 by default. Set it to your smallest such model's context, or long conversations on it end in a provider error, or lose their beginning without one, instead of being trimmed. **Ollama does the second**: it loads a model with a context of its own choosing, 4,096 tokens in our check, and drops what does not fit without saying so. Start it with `OLLAMA_CONTEXT_LENGTH` and give `CONTEXT_LIMIT_FALLBACK` the same value. Compose reads it from `.env`.
+
+## Model provider
+
+agentlathe calls one provider per instance, through the OpenAI Chat Completions format. OpenRouter is the default and the only one where everything works without more setup. `PROVIDER_BASE_URL` and `PROVIDER_API_KEY` point the instance at another; a local server that asks for no key still needs a value in `PROVIDER_API_KEY`.
+
+Chat Completions is the only format it speaks, because nearly every provider serves it. OpenAI's Responses API and Anthropic's Messages API are not supported, so a model offered only through one of them cannot be called directly; check whether OpenRouter has it.
+
+| | OpenRouter | Another OpenAI-compatible endpoint |
+| --- | --- | --- |
+| Agents, tools, streaming, token counts | Yes | Yes, if the endpoint supports tool calls and `stream_options` |
+| Builder, grouping notes, memory compaction | Yes | Yes, with a model able to follow a JSON format |
+| **Metrics**: runs, latency, errors, tokens, tool use | Yes | Yes |
+| **Metrics**: estimated cost | Yes | With a listed provider (below), or if its `/models` publishes prices the way OpenRouter does; otherwise it says "no published price" |
+| Context size of each model | Yes | With a listed provider, or if its `/models` publishes `context_length`; otherwise one value for all: `CONTEXT_LIMIT_FALLBACK` |
+| Images | Sent only to models that read them | Sent to every model, except those that a listed provider or its `/models` says do not read them |
+| PDFs | Sent whole to models that read files, as their text to the rest | Sent whole to models that read them with OpenAI, or if its `/models` says so; otherwise as their text, without images or layout |
+| Evaluating runs and test cases | Yes | Yes with OpenAI, through its own judge; otherwise needs `JUDGE_URL` and `JUDGE_API_KEY` |
+| Knowledge search | Yes | Needs `EMBEDDING_MODEL` set to a model the endpoint serves |
+| Demo agents | Yes | Needs `SEED_MODEL` when you seed them |
+
+Checked with real models: OpenRouter, LM Studio and Ollama, images and embeddings included. Others that speak the same format, such as OpenAI, LiteLLM or vLLM, should behave like the second column, but nobody has checked them for this project yet.
+
+**Listed providers: OpenAI, Mistral, Groq, DeepSeek and xAI**, called directly at their own address. They do not publish what their models cost, hold and read the way OpenRouter does, so agentlathe takes it from [LiteLLM's public list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json). A model missing from the list, such as a fine-tuned one, is treated like one of any other endpoint. The list is downloaded from `raw.githubusercontent.com` about once a day, only with these five, and nothing about your instance is sent. If your network blocks it, agents work as with any other endpoint. OpenAI refuses a request with more than 50 MB of files, counting those sent earlier in the same chat.
 
 ## Exposing only the chat
 
@@ -167,4 +190,4 @@ The dashboard requires [sign-in](#sign-in); `/v1` and MCP require an API key. `d
 
 **If you expose this beyond localhost, put a reverse proxy with TLS in front of it**, as described under [Production deployment](#production-deployment).
 
-Mutating requests do go through a CSRF check (`apps/web/proxy.ts`): browser-initiated cross-site requests are rejected via `Sec-Fetch-Site`/`Origin`, and the `Host` header must be on the allowlist (`localhost:3000`, `127.0.0.1:3000`, or the host of `APP_URL`). Set `APP_URL` when serving on any other host **or port** — including the easy-to-miss case where port 3000 is busy and `next dev` silently moves to 3001: the dashboard loads fine, and every POST is rejected with 403 until `APP_URL=http://localhost:3001` is set. Non-browser clients (curl, OpenAI SDKs, MCP clients) are unaffected.
+Mutating requests do go through a CSRF check (`apps/web/proxy.ts`): browser-initiated cross-site requests are rejected via `Sec-Fetch-Site`/`Origin`, and the `Host` header must be on the allowlist (`localhost:3000`, `127.0.0.1:3000`, or the host of `APP_URL`). Set `APP_URL` when serving on any other host **or port** — including the easy-to-miss case where port 3000 is busy and `next dev` silently moves to 3001: the dashboard loads fine, and every POST is rejected with 403 until `APP_URL=http://localhost:3001` is set. Non-browser clients (curl, OpenAI SDKs, MCP clients) skip the cross-site check but not the `Host` one: their calls to `/v1` and `/mcp` must use one of those hosts too.

@@ -368,7 +368,7 @@ test.describe("agentlathe e2e flows", () => {
       expect(["pass", "fail", "needs_review", "not_applicable"]).toContain(
         rows[0].status,
       );
-      expect(rows[0].judge_model).toMatch(/^typesafe\/jev-1\.13-.+/);
+      expect(rows[0].judge_model).toMatch(/^typesafe\/jev-1\.16-.+/);
       expect(rows[0].error).toBeNull();
     } finally {
       await pool.end();
