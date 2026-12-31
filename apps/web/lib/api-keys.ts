@@ -6,6 +6,7 @@ import {
   db,
   generateApiKeyToken,
   hashApiKeyToken,
+  monthlySpending,
   users,
 } from "@agentlathe/db";
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
@@ -16,6 +17,7 @@ import {
   readBearerToken,
 } from "@/lib/api-key-policy";
 import { chatAgentIdsFor } from "@/lib/queries-groups";
+import { spentUsd, thisMonthOfKey, unpricedRuns } from "@/lib/spending";
 
 const LAST_USED_RESOLUTION_MS = 60_000;
 
@@ -93,12 +95,14 @@ export async function createApiKey({
   ownerUserId,
   createdByUserId,
   agentIds,
+  monthlyLimitUsd = null,
 }: {
   name: string;
   kind: ApiKeyKind;
   ownerUserId: string | null;
   createdByUserId: string | null;
   agentIds: string[] | null;
+  monthlyLimitUsd?: number | null;
 }) {
   const { token, tokenHash, tokenPrefix } = generateApiKeyToken();
   const key = await db.transaction(async (tx) => {
@@ -112,6 +116,7 @@ export async function createApiKey({
         tokenHash,
         tokenPrefix,
         allAgents: agentIds === null,
+        monthlyLimitUsd,
       })
       .returning({ id: apiKeys.id });
     if (agentIds?.length)
@@ -141,6 +146,9 @@ export async function listApiKeys({ ownerUserId }: { ownerUserId?: string }) {
       lastUsedAt: apiKeys.lastUsedAt,
       revokedAt: apiKeys.revokedAt,
       createdAt: apiKeys.createdAt,
+      monthlyLimitUsd: apiKeys.monthlyLimitUsd,
+      spentUsd,
+      unpricedRuns,
       agentNames: sql<
         string[]
       >`coalesce(array(select ${agents.name} from ${apiKeyAgents} join ${agents} on ${agents.id} = ${apiKeyAgents.agentId} where ${apiKeyAgents.apiKeyId} = ${apiKeys.id} order by ${agents.name}), '{}')`,
@@ -148,6 +156,7 @@ export async function listApiKeys({ ownerUserId }: { ownerUserId?: string }) {
     .from(apiKeys)
     .leftJoin(users, eq(users.id, apiKeys.ownerUserId))
     .leftJoin(creators, eq(creators.id, apiKeys.createdByUserId))
+    .leftJoin(monthlySpending, thisMonthOfKey)
     .where(ownerUserId ? eq(apiKeys.ownerUserId, ownerUserId) : undefined)
     .orderBy(sql`${apiKeys.revokedAt} is not null`, desc(apiKeys.createdAt));
   return rows.map((row) => ({ ...row, kind: row.kind as ApiKeyKind }));
@@ -162,6 +171,18 @@ export async function getApiKeyOwner(id: string) {
     .where(eq(apiKeys.id, id))
     .limit(1);
   return row;
+}
+
+export async function setServiceKeyLimit(
+  id: string,
+  monthlyLimitUsd: number | null,
+): Promise<boolean> {
+  const updated = await db
+    .update(apiKeys)
+    .set({ monthlyLimitUsd })
+    .where(and(eq(apiKeys.id, id), eq(apiKeys.kind, "service")))
+    .returning({ id: apiKeys.id });
+  return updated.length > 0;
 }
 
 export async function revokeApiKey(id: string): Promise<boolean> {

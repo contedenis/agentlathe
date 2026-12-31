@@ -143,6 +143,7 @@ export function AgentPlayground({
   const [memoryKey, setMemoryKey] = useState("");
   const memoryKeyRef = useRef("");
   const draftRevisionRef = useRef<number | null>(null);
+  const refusedRef = useRef(false);
   const [draftError, setDraftError] = useState<string | null>(null);
 
   const {
@@ -166,6 +167,7 @@ export function AgentPlayground({
       }),
       fetch: async (input, init) => {
         const response = await fetch(input, init);
+        refusedRef.current = !response.ok;
         if (response.status === 409)
           await draftRef.current?.catchUp(draftRevisionRef.current);
         await throwIfFailed(response);
@@ -229,7 +231,11 @@ export function AgentPlayground({
   }
 
   async function handleRegenerate() {
-    if (await saveDraft()) regenerate();
+    if (!(await saveDraft())) return;
+    const before = messages;
+    refusedRef.current = false;
+    await regenerate();
+    if (refusedRef.current) setMessages(before);
   }
 
   function handleNewConversation() {

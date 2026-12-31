@@ -20,6 +20,7 @@ import {
   type MemorySeen,
   type RunWarning,
   runTranscripts,
+  type SubAgentRun,
   sessions,
   settings,
   verifications,
@@ -39,6 +40,7 @@ export type AppSettings = TrackingFlags & {
   judgeModel: string;
   builderModel: string | null;
   admitNewUsers: boolean;
+  monthlyLimitUsd: number | null;
 };
 
 const TRACK_COLUMN = {
@@ -68,6 +70,7 @@ const DEFAULTS: AppSettings = {
   judgeModel: DEFAULT_JUDGE_MODEL,
   builderModel: null,
   admitNewUsers: false,
+  monthlyLimitUsd: null,
 };
 
 export async function getSettings(): Promise<AppSettings> {
@@ -83,6 +86,7 @@ export async function getSettings(): Promise<AppSettings> {
       judgeModel: settings.judgeModel,
       builderModel: settings.builderModel,
       admitNewUsers: settings.admitNewUsers,
+      monthlyLimitUsd: settings.monthlyLimitUsd,
     })
     .from(settings)
     .limit(1);
@@ -110,6 +114,7 @@ export async function setSettings(
       judgeModel: settings.judgeModel,
       builderModel: settings.builderModel,
       admitNewUsers: settings.admitNewUsers,
+      monthlyLimitUsd: settings.monthlyLimitUsd,
     });
   return row;
 }
@@ -192,13 +197,31 @@ export async function recordAgentRun(
   }
 }
 
+// jsonb rejects a NUL and half a surrogate pair, and one in a tool's result would lose the whole transcript.
+function storable<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value), (_key, item) =>
+    typeof item === "string"
+      ? item
+          .split("\0")
+          .join("\ufffd")
+          .replace(/\p{Surrogate}/gu, "\ufffd")
+      : item,
+  );
+}
+
 export async function saveRunTranscript(
   runId: string,
   input: unknown,
   output: unknown,
+  subAgents: SubAgentRun[] = [],
 ): Promise<boolean> {
   try {
-    await db.insert(runTranscripts).values({ runId, input, output });
+    await db.insert(runTranscripts).values({
+      runId,
+      input: storable(input),
+      output: storable(output),
+      subAgents: subAgents.length > 0 ? storable(subAgents) : null,
+    });
     return true;
   } catch (err) {
     console.error("saveRunTranscript failed", err);

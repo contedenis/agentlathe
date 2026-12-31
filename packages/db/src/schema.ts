@@ -59,6 +59,7 @@ import {
   type RunWarning,
   SCHEDULE_FREQUENCIES,
   SCHEDULE_OCCURRENCE_STATUSES,
+  type SubAgentRun,
   TEST_CASE_KINDS,
   TEST_RESULT_STATUSES,
   USER_ROLES,
@@ -363,11 +364,13 @@ export const settings = pgTable(
     judgeModel: text("judge_model").notNull().default(DEFAULT_JUDGE_MODEL),
     builderModel: text("builder_model"),
     admitNewUsers: boolean("admit_new_users").notNull().default(false),
+    monthlyLimitUsd: doublePrecision("monthly_limit_usd"),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
+    check("settings_monthly_limit_check", sql`${table.monthlyLimitUsd} >= 0`),
     check("settings_ttl_check", sql`${table.agentRunTtlDays} >= 0`),
     check(
       "settings_transcript_ttl_check",
@@ -442,6 +445,7 @@ export const runTranscripts = pgTable(
       .references(() => agentRuns.id, { onDelete: "cascade" }),
     input: jsonb("input").notNull(),
     output: jsonb("output").notNull(),
+    subAgents: jsonb("sub_agents").$type<SubAgentRun[]>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1148,6 +1152,7 @@ export const users = pgTable(
     image: text("image"),
     role: text("role").notNull().default("pending"),
     disabled: boolean("disabled").notNull().default(false),
+    monthlyLimitUsd: doublePrecision("monthly_limit_usd"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1157,6 +1162,7 @@ export const users = pgTable(
   },
   (table) => [
     check("users_role_check", sql`${table.role} in (${sqlInList(USER_ROLES)})`),
+    check("users_monthly_limit_check", sql`${table.monthlyLimitUsd} >= 0`),
   ],
 );
 
@@ -1234,13 +1240,23 @@ export const verifications = pgTable(
   (table) => [index("verifications_identifier_idx").on(table.identifier)],
 );
 
-export const userGroups = pgTable("user_groups", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull().unique(),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const userGroups = pgTable(
+  "user_groups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull().unique(),
+    monthlyLimitUsd: doublePrecision("monthly_limit_usd"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "user_groups_monthly_limit_check",
+      sql`${table.monthlyLimitUsd} >= 0`,
+    ),
+  ],
+);
 
 export const userGroupMembers = pgTable(
   "user_group_members",
@@ -1440,6 +1456,7 @@ export const apiKeys = pgTable(
     tokenHash: text("token_hash").notNull().unique(),
     tokenPrefix: text("token_prefix").notNull(),
     allAgents: boolean("all_agents").notNull().default(false),
+    monthlyLimitUsd: doublePrecision("monthly_limit_usd"),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -1459,6 +1476,40 @@ export const apiKeys = pgTable(
     check(
       "api_keys_service_scope_check",
       sql`${table.kind} = 'personal' or not ${table.allAgents}`,
+    ),
+    check(
+      "api_keys_monthly_limit_check",
+      sql`${table.monthlyLimitUsd} is null or (${table.kind} = 'service' and ${table.monthlyLimitUsd} >= 0)`,
+    ),
+  ],
+);
+
+export const monthlySpending = pgTable(
+  "monthly_spending",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    month: date("month").notNull(),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id, {
+      onDelete: "cascade",
+    }),
+    costUsd: doublePrecision("cost_usd").notNull().default(0),
+    unpricedRuns: integer("unpriced_runs").notNull().default(0),
+  },
+  (table) => [
+    unique("monthly_spending_user_id_month_unique").on(
+      table.userId,
+      table.month,
+    ),
+    unique("monthly_spending_api_key_id_month_unique").on(
+      table.apiKeyId,
+      table.month,
+    ),
+    check(
+      "monthly_spending_payer_check",
+      sql`(${table.userId} is null) <> (${table.apiKeyId} is null)`,
     ),
   ],
 );

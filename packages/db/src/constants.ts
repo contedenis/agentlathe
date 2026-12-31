@@ -118,6 +118,12 @@ export const RUN_LABEL_MAX_LENGTH = 200;
 
 export type RunWarning = { code: string; message: string };
 
+export type SubAgentRun = {
+  toolCallId: string;
+  output: unknown[];
+  subAgents: SubAgentRun[];
+};
+
 export type MemorySeen = {
   storeId: string;
   partitionKey: string;

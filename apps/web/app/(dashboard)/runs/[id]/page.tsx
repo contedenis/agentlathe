@@ -366,6 +366,7 @@ export default async function RunDetailPage({
         source={run.source}
         draftsEndpoint={`/api/runs/${id}/fix-drafts`}
         messages={messages}
+        subAgents={run.subAgents ?? []}
         initialFixDrafts={drafts}
         evaluations={run.evaluations}
         hasActiveCriteria={run.hasActiveCriteria}

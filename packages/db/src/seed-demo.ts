@@ -637,7 +637,7 @@ async function seedDemoChat() {
   await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(userGroups)
-      .values({ name: CHAT_GROUP })
+      .values({ name: CHAT_GROUP, monthlyLimitUsd: 40 })
       .returning({ id: userGroups.id });
     for (const { agent, access, showReasoning } of CHAT_AGENTS) {
       const agentId = agentOf.get(agent) as string;

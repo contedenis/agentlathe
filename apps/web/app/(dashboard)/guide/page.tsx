@@ -316,7 +316,8 @@ export default function GuidePage() {
           <li>
             <B>Sub-agents</B> are other agents this one can hand a task to. The
             sub-agent gets only the task, not the conversation, and its{" "}
-            <B>description</B> is what tells this agent when to use it.
+            <B>description</B> is what tells this agent when to use it. Open its
+            call on the page of a run to see what it did.
           </li>
         </List>
         <H3>Approvals</H3>
@@ -467,6 +468,11 @@ export default function GuidePage() {
             <B>Some groups</B>. Admins make groups and give people their role on{" "}
             <A href="/users">Users</A>; a new account waits as pending until
             then, unless an admin lets new accounts in as users.
+          </li>
+          <li>
+            Admins can limit what each person spends on models in a month, for
+            everyone, per group or per person, on <A href="/users">Users</A>. At
+            the limit, new messages are refused until the next month.
           </li>
           <li>
             Each chat turn is a run with source <B>Chat</B>, recorded with its
@@ -676,6 +682,22 @@ export default function GuidePage() {
             agent is active, and, for <B>Some groups</B>, that the person is in
             one of them on <A href="/users">Users</A>. An account that is still
             pending sees nothing.
+          </P>
+        </Question>
+        <Question question="Someone reached their spending limit.">
+          <P>
+            Their new messages, and the calls with their API keys, are refused
+            until the first of the next month. To let them go on, an admin
+            changes their limit on <A href="/users">Users</A>, which takes
+            effect at once. The table says whether it is their own, their
+            group&apos;s or everyone&apos;s. A service key has its limit on{" "}
+            <A href="/api-keys">API keys</A>.
+          </P>
+          <P>
+            Schedules, the builder, the judge and test cases do not count, and
+            neither does a model with no known price, such as one you run
+            yourself: the table says how many of those runs there were, and a
+            limit does not stop them.
           </P>
         </Question>
         <Question question="My schedule skipped a run, or paused itself.">

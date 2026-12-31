@@ -29,7 +29,7 @@ let db: ReturnType<typeof drizzle<typeof schema>>;
 describe("seedRuns (requires Docker)", () => {
   beforeAll(async () => {
     process.env.SEED_RUN_DAYS = String(SEED_RUN_DAYS);
-    process.env.SEED_RUNS_PER_DAY = "4";
+    process.env.SEED_RUNS_PER_DAY = "20";
 
     container = await new PostgreSqlContainer(
       "pgvector/pgvector:0.8.6-pg16-trixie",
@@ -222,13 +222,18 @@ describe("seedRuns (requires Docker)", () => {
     );
     const transcripts = await db.select().from(schema.runTranscripts);
     expect(transcripts).toHaveLength(runs.length - failedRuns.size);
+    const delegated = transcripts.filter((row) => row.subAgents !== null);
+    expect(JSON.stringify(delegated)).toContain("execution-denied");
+    for (const { output, subAgents } of transcripts)
+      for (const { toolCallId } of subAgents ?? [])
+        expect(JSON.stringify(output)).toContain(`"${toolCallId}"`);
 
     const criteria = await db.select().from(schema.agentCriteria);
     const judged = new Set(criteria.map((criterion) => criterion.agentId));
     const verdicts = await db.select().from(schema.runEvaluations);
     expect(verdicts).toHaveLength(
       runs
-        .filter((run) => !failedRuns.has(run.id))
+        .filter((run) => run.status === "ok")
         .reduce(
           (total, run) =>
             total +

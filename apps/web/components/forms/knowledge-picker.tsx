@@ -31,6 +31,7 @@ import {
   KNOWLEDGE_MODE_LABEL,
   type KnowledgeLink,
 } from "@/lib/knowledge-modes";
+import { matchesSearch } from "@/lib/search-text";
 
 export type KnowledgeCatalogItem = {
   id: string;
@@ -77,11 +78,10 @@ export function KnowledgePicker({
     const collection = byId.get(link.collectionId);
     return collection ? [{ ...collection, mode: link.mode }] : [];
   });
-  const needle = query.trim().toLowerCase();
   const available = collections.filter(
     (collection) =>
       !value.some((link) => link.collectionId === collection.id) &&
-      collection.name.toLowerCase().includes(needle),
+      matchesSearch(collection.name, query),
   );
   const remaining = collections.length - attached.length;
 

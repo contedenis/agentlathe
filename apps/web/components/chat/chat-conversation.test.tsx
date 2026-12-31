@@ -65,6 +65,49 @@ describe("an answer that was cut off", () => {
     expect(JSON.parse(init.body).message.id).toBe("u1");
   });
 
+  it("shows why the server refused a message, and not that it may have acted", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          { error: "You have reached your limit." },
+          { status: 429 },
+        ),
+      ),
+    );
+    show([question]);
+    await userEvent.click(tryAgain() as HTMLElement);
+
+    expect(
+      await screen.findByText("You have reached your limit."),
+    ).toBeInTheDocument();
+    expect(tryAgain()).toBeNull();
+  });
+
+  it("keeps what was edited when the server refuses it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          { error: "You have reached your limit." },
+          { status: 429 },
+        ),
+      ),
+    );
+    show([question, answer([{ type: "text", text: "Ok" }])]);
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const editor = screen.getByLabelText("Edit your message");
+    await userEvent.clear(editor);
+    await userEvent.type(editor, "A better question");
+    const send = screen
+      .getAllByRole("button", { name: "Send" })
+      .find((button) => !button.hasAttribute("disabled"));
+    await userEvent.click(send as HTMLElement);
+
+    expect(await screen.findByDisplayValue("A better question")).toBeVisible();
+    expect(screen.getByText("Ok")).toBeInTheDocument();
+  });
+
   it("does not refresh while the server is down, and does once it is back", async () => {
     vi.useFakeTimers();
     try {

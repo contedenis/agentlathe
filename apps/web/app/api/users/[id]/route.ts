@@ -2,12 +2,14 @@ import { USER_ROLES } from "@agentlathe/db/constants";
 import { z } from "zod";
 import { isUuid, parseBody } from "@/lib/api-helpers";
 import { requireRole } from "@/lib/auth";
-import { updateUser } from "@/lib/queries-users";
+import { monthlyLimitSchema } from "@/lib/limit-schema";
+import { setUserLimit, updateUser } from "@/lib/queries-users";
 
 const userSchema = z
   .object({
     role: z.enum(USER_ROLES).optional(),
     disabled: z.boolean().optional(),
+    monthlyLimitUsd: monthlyLimitSchema,
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: "Send at least one field.",
@@ -23,16 +25,17 @@ export async function PATCH(
   const { id } = await params;
   if (!isUuid(id))
     return Response.json({ error: "not found" }, { status: 404 });
-  if (id === auth.user.id)
+
+  const parsed = await parseBody(req, userSchema);
+  if ("error" in parsed) return parsed.error;
+  const { monthlyLimitUsd, ...access } = parsed.data;
+  if (id === auth.user.id && Object.keys(access).length > 0)
     return Response.json(
       { error: "You cannot change your own role or disable yourself." },
       { status: 400 },
     );
 
-  const parsed = await parseBody(req, userSchema);
-  if ("error" in parsed) return parsed.error;
-
-  const updated = await updateUser(id, parsed.data);
+  const updated = await updateUser(id, access);
   if (updated === "not_found")
     return Response.json({ error: "not found" }, { status: 404 });
   if (updated === "last_admin")
@@ -40,5 +43,7 @@ export async function PATCH(
       { error: "The instance must keep at least one active admin." },
       { status: 409 },
     );
-  return Response.json(updated);
+  if (monthlyLimitUsd === undefined) return Response.json(updated);
+  await setUserLimit(id, monthlyLimitUsd);
+  return Response.json({ ...updated, monthlyLimitUsd });
 }

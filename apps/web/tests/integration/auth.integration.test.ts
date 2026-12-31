@@ -343,6 +343,22 @@ describe("auth (requires Docker)", () => {
       expect(res.status).toBe(400);
     });
 
+    it("lets an admin set their own spending limit, and signs nobody out", async () => {
+      const admin = await createUser("limit-admin@agentlathe.test");
+      await setRole(admin.id, "admin");
+      const cookie = await signIn(admin.id);
+
+      const res = await patch(admin.id, cookie, { monthlyLimitUsd: 20 });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        role: "admin",
+        monthlyLimitUsd: 20,
+      });
+      expect(
+        (await patch(admin.id, cookie, { monthlyLimitUsd: -1 })).status,
+      ).toBe(400);
+    });
+
     it("refuses an editor", async () => {
       const editor = await createUser("editor2@agentlathe.test");
       await setRole(editor.id, "editor");
@@ -570,6 +586,50 @@ describe("auth (requires Docker)", () => {
       ).json();
       expect((await revoke(editorCookie, id)).status).toBe(404);
       expect((await revoke(adminCookie, id)).status).toBe(204);
+    });
+
+    it("lets only an admin limit a key, and only a service one", async () => {
+      const limit = (cookie: string, id: string) =>
+        keyRoute.PATCH(
+          new Request(`http://test/api/api-keys/${id}`, {
+            method: "PATCH",
+            headers: { cookie, "content-type": "application/json" },
+            body: JSON.stringify({ monthlyLimitUsd: 5 }),
+          }),
+          { params: Promise.resolve({ id }) },
+        );
+      const service = await (
+        await create(adminCookie, {
+          name: "limited",
+          kind: "service",
+          agentIds: [agentId],
+        })
+      ).json();
+      const personal = await (
+        await create(editorCookie, { name: "own", kind: "personal" })
+      ).json();
+
+      const born = await create(adminCookie, {
+        name: "born limited",
+        kind: "service",
+        agentIds: [agentId],
+        monthlyLimitUsd: 7,
+      });
+      const [row] = await dbModule.db
+        .select({ limit: dbModule.apiKeys.monthlyLimitUsd })
+        .from(dbModule.apiKeys)
+        .where(eq(dbModule.apiKeys.id, (await born.json()).id));
+      expect(row.limit).toBe(7);
+      const personalWithLimit = await create(adminCookie, {
+        name: "own",
+        kind: "personal",
+        monthlyLimitUsd: 7,
+      });
+      expect(personalWithLimit.status).toBe(400);
+
+      expect((await limit(editorCookie, service.id)).status).toBe(403);
+      expect((await limit(adminCookie, service.id)).status).toBe(200);
+      expect((await limit(adminCookie, personal.id)).status).toBe(404);
     });
 
     it("guards the MCP endpoint with the key and its agents", async () => {

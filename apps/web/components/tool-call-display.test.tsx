@@ -129,3 +129,76 @@ describe("ToolCallDisplay — search_knowledge", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("ToolCallDisplay — sub-agents", () => {
+  const delegation = toolPart({
+    type: "tool-subagent_classifier",
+    toolCallId: "call-7",
+    state: "output-available",
+    input: { task: "Classify this report." },
+    output: "High priority.",
+  });
+  const steps = (result: Record<string, unknown>) => [
+    {
+      toolCallId: "call-7",
+      output: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "inner-1",
+              toolName: "check_status",
+              input: { service: "checkout" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "inner-1",
+              toolName: "check_status",
+              output: result,
+            },
+          ],
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "It is an outage." }],
+        },
+      ],
+      subAgents: [],
+    },
+  ];
+
+  it("shows what a sub-agent was asked and did once expanded", async () => {
+    const user = userEvent.setup();
+    render(
+      <ToolCallDisplay
+        part={delegation}
+        subAgents={steps({ type: "text", value: "down" })}
+      />,
+    );
+    expect(screen.queryByText("What it did")).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("subagent_classifier"));
+
+    expect(screen.getByText("Classify this report.")).toBeInTheDocument();
+    expect(screen.getByText("check_status")).toBeInTheDocument();
+    expect(screen.getByText("It is an outage.")).toBeInTheDocument();
+  });
+
+  it("opens by itself when a call inside the sub-agent was denied", () => {
+    render(
+      <ToolCallDisplay
+        part={delegation}
+        subAgents={steps({ type: "execution-denied" })}
+      />,
+    );
+
+    expect(screen.getByText("What it did")).toBeInTheDocument();
+    expect(screen.getByText("Denied")).toBeInTheDocument();
+  });
+});

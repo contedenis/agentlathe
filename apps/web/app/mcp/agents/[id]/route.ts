@@ -23,6 +23,7 @@ import { authenticateApiKey } from "@/lib/api-keys";
 import { mcpApprovalBroker as broker } from "@/lib/approval-broker";
 import { readLabelHeader } from "@/lib/run-context";
 import { createRecorder } from "@/lib/run-recorder";
+import { limitReached } from "@/lib/spending";
 
 const SUPPORTED_PROTOCOLS = ["2025-11-25", "2025-06-18"];
 const DEFAULT_PROTOCOL = "2025-11-25";
@@ -331,6 +332,10 @@ export async function POST(
     const memoryKey = readLabelHeader(req.headers, "x-memory-key");
     if (!memoryKey.ok)
       return Response.json(rpcError(message.id, -32602, memoryKey.error));
+
+    const limit = await limitReached(caller);
+    if (limit)
+      return Response.json(rpcResult(message.id, toolResult(limit, true)));
 
     const active = startRun({ signal: req.signal, reason: CLIENT_LEFT });
     if (!active)

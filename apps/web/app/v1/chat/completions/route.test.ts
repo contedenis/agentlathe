@@ -9,6 +9,7 @@ const recorder = {
 };
 
 vi.mock("@/lib/run-recorder", () => ({ createRecorder: () => recorder }));
+vi.mock("@/lib/spending", () => ({ limitReached: async () => null }));
 vi.mock("@/lib/api-keys", () => ({
   authenticateApiKey: async () => ({
     apiKeyId: "key-1",

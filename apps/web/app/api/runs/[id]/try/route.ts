@@ -16,9 +16,11 @@ import {
   resolveChatAttachments,
 } from "@/lib/attachments";
 import { getSessionUser } from "@/lib/auth";
+import { answersApproval } from "@/lib/chat-activity";
 import { getRunForReview } from "@/lib/queries";
 import { createRecorder } from "@/lib/run-recorder";
 import { recordedTurn, toolCallsOf } from "@/lib/run-replay";
+import { limitReached } from "@/lib/spending";
 
 const trySchema = z.object({
   threadId: z.string().max(200).optional(),
@@ -60,6 +62,11 @@ export async function POST(
   ]);
   if (!published) return fail("Agent not found or inactive.", 404);
   if (!state?.draft) return fail("This agent has no draft to try.", 409);
+
+  const limit = answersApproval(paused.at(-1))
+    ? null
+    : await limitReached({ userId: user?.id });
+  if (limit) return fail(limit, 429);
 
   const agent = applyDraft(published, state.published, state.draft);
   const threadId = parsed.data.threadId ?? crypto.randomUUID();

@@ -155,6 +155,42 @@ describe("AgentPlayground", () => {
     expect(screen.queryByText("Running")).toBeNull();
   });
 
+  it("keeps the last answer when the server refuses to answer again", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn();
+    fetchMock.mockResolvedValueOnce(
+      sseResponse([
+        { type: "start", messageId: "assistant-1" },
+        { type: "start-step" },
+        { type: "text-start", id: "t1" },
+        { type: "text-delta", id: "t1", delta: "First answer." },
+        { type: "text-end", id: "t1" },
+        { type: "finish-step" },
+        { type: "finish", finishReason: "stop" },
+      ]),
+    );
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "You have reached your limit." }, { status: 429 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <AgentPlayground
+        agentId="agent-1"
+        agentName="Support"
+        agentSlug="support"
+      />,
+    );
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "hi");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("First answer.");
+    await user.click(screen.getByRole("button", { name: "Regenerate" }));
+
+    expect(
+      await screen.findByText("You have reached your limit."),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("First answer.")).toBeInTheDocument();
+  });
+
   it("renders a run link from a data-run part", async () => {
     const user = userEvent.setup();
     const fetchMock = vi

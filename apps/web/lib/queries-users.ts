@@ -1,5 +1,19 @@
-import { db, sessions, type UserRole, users } from "@agentlathe/db";
+import {
+  db,
+  monthlySpending,
+  sessions,
+  type UserRole,
+  users,
+} from "@agentlathe/db";
 import { and, asc, eq, sql } from "drizzle-orm";
+import {
+  everyoneLimitUsd,
+  groupLimitUsd,
+  limitGroupName,
+  spentUsd,
+  thisMonthOfUser,
+  unpricedRuns,
+} from "./spending";
 
 const userColumns = {
   id: users.id,
@@ -12,8 +26,17 @@ const userColumns = {
 
 export async function listUsers() {
   return db
-    .select(userColumns)
+    .select({
+      ...userColumns,
+      monthlyLimitUsd: users.monthlyLimitUsd,
+      groupLimitUsd,
+      limitGroupName,
+      everyoneLimitUsd,
+      spentUsd,
+      unpricedRuns,
+    })
     .from(users)
+    .leftJoin(monthlySpending, thisMonthOfUser)
     .orderBy(
       sql`case when ${users.role} = 'pending' and not ${users.disabled} then 0 else 1 end`,
       asc(users.email),
@@ -22,10 +45,24 @@ export async function listUsers() {
 
 export type UserRow = Awaited<ReturnType<typeof listUsers>>[number];
 
+type UserAccount = Pick<UserRow, keyof typeof userColumns>;
+
+export async function setUserLimit(
+  id: string,
+  monthlyLimitUsd: number | null,
+): Promise<boolean> {
+  const updated = await db
+    .update(users)
+    .set({ monthlyLimitUsd, updatedAt: new Date() })
+    .where(eq(users.id, id))
+    .returning({ id: users.id });
+  return updated.length > 0;
+}
+
 export async function updateUser(
   id: string,
   changes: { role?: UserRole; disabled?: boolean },
-): Promise<UserRow | "not_found" | "last_admin"> {
+): Promise<UserAccount | "not_found" | "last_admin"> {
   return db.transaction(async (tx) => {
     const admins = await tx
       .select({ id: users.id })

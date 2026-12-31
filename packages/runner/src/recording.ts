@@ -7,6 +7,7 @@ import {
   type RunAttachmentRef,
   type RunWarning,
   recordAgentRun,
+  type SubAgentRun,
   saveRunAttachments,
   saveRunTranscript,
 } from "@agentlathe/db";
@@ -51,6 +52,7 @@ export type AgentRunStats = {
   warnings: RunWarning[];
   memorySeen: MemorySeen[];
   memoryWrites: MemoryDraft[];
+  subAgents: SubAgentRun[];
 };
 
 export function emptyRunStats(): AgentRunStats {
@@ -68,6 +70,7 @@ export function emptyRunStats(): AgentRunStats {
     warnings: [],
     memorySeen: [],
     memoryWrites: [],
+    subAgents: [],
   };
 }
 
@@ -406,6 +409,7 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
   } = run;
   const startedAt = Date.now();
   let recorded: string | null = null;
+  let subAgentRuns: SubAgentRun[] = [];
   let interrupted = false;
   const version = getSettings()
     .then((appSettings) =>
@@ -423,7 +427,8 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
       const elapsedMs = durationMs ?? Date.now() - startedAt;
       interrupted = Boolean(error) && signal?.aborted === true;
       const cause = interrupted ? signal?.reason : error;
-      const { memoryWrites = [], ...runStats } = stats ?? {};
+      const { memoryWrites = [], subAgents = [], ...runStats } = stats ?? {};
+      subAgentRuns = subAgents;
       recorded = await recordAgentRun({
         agentId: agent.id,
         agentVersionId: await version,
@@ -464,7 +469,8 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
         source === "chat";
       if (!ownTraffic && !agent.recordTraffic) return;
       const runId = recorded;
-      if (!(await saveRunTranscript(runId, input, output))) return;
+      if (!(await saveRunTranscript(runId, input, output, subAgentRuns)))
+        return;
       await saveRunAttachments(runId, attachments);
       if (interrupted) return;
       try {

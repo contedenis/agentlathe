@@ -76,6 +76,15 @@ function awaitsApproval(part: Part): boolean {
   return isToolUIPart(part) && part.state === "approval-requested";
 }
 
+export function answersApproval(message: UIMessage | undefined): boolean {
+  return (
+    message?.role === "assistant" &&
+    message.parts.some(
+      (part) => isToolUIPart(part) && part.state === "approval-responded",
+    )
+  );
+}
+
 export function isPaused(message: UIMessage | undefined): boolean {
   return message?.parts.some(awaitsApproval) ?? false;
 }

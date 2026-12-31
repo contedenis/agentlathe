@@ -1,4 +1,8 @@
-import { RESERVED_TOOL_NAMES, skillToolName } from "@agentlathe/db";
+import {
+  RESERVED_TOOL_NAMES,
+  type SubAgentRun,
+  skillToolName,
+} from "@agentlathe/db";
 import {
   type JSONSchema7,
   jsonSchema,
@@ -204,6 +208,7 @@ async function assembleRuntime(
   options?: RuntimeOptions,
 ) {
   const childRunStats: AgentRunStats[] = [];
+  const subAgentRuns: SubAgentRun[] = [];
   const contextLimit = getContextLimit(agent.model);
   const [skillsOutcome, memoryOutcome, knowledgeOutcome, composedOutcome] =
     await Promise.allSettled([
@@ -216,7 +221,10 @@ async function assembleRuntime(
           limit,
           ctx,
           buildSubAgentRuntime,
-          (childStats) => childRunStats.push(childStats),
+          (childStats, childRun) => {
+            childRunStats.push(childStats);
+            subAgentRuns.push(childRun);
+          },
           agent.links,
         ),
       ),
@@ -338,6 +346,7 @@ async function assembleRuntime(
         ];
         snapshot.memorySeen = [...memory.seen, ...snapshot.memorySeen];
         for (const child of childRunStats) addChildRunStats(snapshot, child);
+        snapshot.subAgents = [...subAgentRuns];
         snapshot.memoryWrites = [...ctx.memoryDrafts.values()].filter(
           (draft) => draft.ops.length > 0,
         );

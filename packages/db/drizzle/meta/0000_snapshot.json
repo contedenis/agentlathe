@@ -1899,6 +1899,12 @@
           "notNull": true,
           "default": false
         },
+        "monthly_limit_usd": {
+          "name": "monthly_limit_usd",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
         "last_used_at": {
           "name": "last_used_at",
           "type": "timestamp with time zone",
@@ -1987,6 +1993,10 @@
         "api_keys_service_scope_check": {
           "name": "api_keys_service_scope_check",
           "value": "\"api_keys\".\"kind\" = 'personal' or not \"api_keys\".\"all_agents\""
+        },
+        "api_keys_monthly_limit_check": {
+          "name": "api_keys_monthly_limit_check",
+          "value": "\"api_keys\".\"monthly_limit_usd\" is null or (\"api_keys\".\"kind\" = 'service' and \"api_keys\".\"monthly_limit_usd\" >= 0)"
         }
       },
       "isRLSEnabled": false
@@ -3861,6 +3871,107 @@
       },
       "isRLSEnabled": false
     },
+    "public.monthly_spending": {
+      "name": "monthly_spending",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "month": {
+          "name": "month",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "api_key_id": {
+          "name": "api_key_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cost_usd": {
+          "name": "cost_usd",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "unpriced_runs": {
+          "name": "unpriced_runs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "monthly_spending_user_id_users_id_fk": {
+          "name": "monthly_spending_user_id_users_id_fk",
+          "tableFrom": "monthly_spending",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "monthly_spending_api_key_id_api_keys_id_fk": {
+          "name": "monthly_spending_api_key_id_api_keys_id_fk",
+          "tableFrom": "monthly_spending",
+          "tableTo": "api_keys",
+          "columnsFrom": [
+            "api_key_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "monthly_spending_user_id_month_unique": {
+          "name": "monthly_spending_user_id_month_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id",
+            "month"
+          ]
+        },
+        "monthly_spending_api_key_id_month_unique": {
+          "name": "monthly_spending_api_key_id_month_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "api_key_id",
+            "month"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "monthly_spending_payer_check": {
+          "name": "monthly_spending_payer_check",
+          "value": "(\"monthly_spending\".\"user_id\" is null) <> (\"monthly_spending\".\"api_key_id\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.run_attachments": {
       "name": "run_attachments",
       "schema": "",
@@ -4268,6 +4379,12 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "sub_agents": {
+          "name": "sub_agents",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -4822,6 +4939,12 @@
           "notNull": true,
           "default": false
         },
+        "monthly_limit_usd": {
+          "name": "monthly_limit_usd",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -4836,6 +4959,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "settings_monthly_limit_check": {
+          "name": "settings_monthly_limit_check",
+          "value": "\"settings\".\"monthly_limit_usd\" >= 0"
+        },
         "settings_ttl_check": {
           "name": "settings_ttl_check",
           "value": "\"settings\".\"agent_run_ttl_days\" >= 0"
@@ -5656,6 +5783,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "monthly_limit_usd": {
+          "name": "monthly_limit_usd",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5677,7 +5810,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "user_groups_monthly_limit_check": {
+          "name": "user_groups_monthly_limit_check",
+          "value": "\"user_groups\".\"monthly_limit_usd\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.users": {
@@ -5730,6 +5868,12 @@
           "notNull": true,
           "default": false
         },
+        "monthly_limit_usd": {
+          "name": "monthly_limit_usd",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5762,6 +5906,10 @@
         "users_role_check": {
           "name": "users_role_check",
           "value": "\"users\".\"role\" in ('admin','editor','user','pending')"
+        },
+        "users_monthly_limit_check": {
+          "name": "users_monthly_limit_check",
+          "value": "\"users\".\"monthly_limit_usd\" >= 0"
         }
       },
       "isRLSEnabled": false

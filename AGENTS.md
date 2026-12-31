@@ -9,7 +9,7 @@ Each file lists the invariants that are cheap to break by accident and expensive
 | If you touch | Read |
 |---|---|
 | `packages/db`: schema, migrations, seeds, the DB client; `metrics-assembly.ts` | [data-model](docs/rules/data-model.md) |
-| Runs, transcripts, metrics or any query that aggregates runs; drafts, publishing, history, agent versions, trying a run; a new agent field | [recording](docs/rules/recording.md) |
+| Runs, transcripts, metrics or any query that aggregates runs; spending limits; drafts, publishing, history, agent versions, trying a run; a new agent field | [recording](docs/rules/recording.md) |
 | Criteria, the judge, review notes, failures, test cases | [evaluation](docs/rules/evaluation.md) |
 | `packages/runner` or `packages/openai-server`; tools of any kind, tool names, agent slugs, sub-agents, MCP connections and their secrets, streaming, timeouts, providers and models | [runner](docs/rules/runner.md) |
 | `/v1`, `/mcp`, the Playground route, or a new way to call an agent | [transports](docs/rules/transports.md) |

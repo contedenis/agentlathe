@@ -160,6 +160,19 @@ describe("queries (requires Docker)", () => {
       expect(total).toBe(1);
     });
 
+    it("finds an agent whatever the accents and capitals of its name or of what is typed", async () => {
+      await makeAgentWithRuns("Atención Muñoz");
+
+      for (const q of ["atencion munoz", "ATENCIÓN MUÑOZ"]) {
+        const { rows } = await queries.listRunsPage({
+          q,
+          limit: 20,
+          offset: 0,
+        });
+        expect(rows.map((row) => row.agentName)).toContain("Atención Muñoz");
+      }
+    });
+
     it("total reflects the filtered total while rows respects the limit", async () => {
       await makeAgentWithRuns("totalmark agent", 5);
 

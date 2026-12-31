@@ -1,6 +1,32 @@
-import { isUuid } from "@/lib/api-helpers";
-import { getApiKeyOwner, revokeApiKey } from "@/lib/api-keys";
+import { z } from "zod";
+import { isUuid, parseBody } from "@/lib/api-helpers";
+import {
+  getApiKeyOwner,
+  revokeApiKey,
+  setServiceKeyLimit,
+} from "@/lib/api-keys";
 import { requireRole } from "@/lib/auth";
+import { monthlyLimitSchema } from "@/lib/limit-schema";
+
+const limitSchema = z.object({
+  monthlyLimitUsd: monthlyLimitSchema.unwrap(),
+});
+
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const auth = await requireRole(req, "admin");
+  if ("error" in auth) return auth.error;
+
+  const { id } = await params;
+  const parsed = await parseBody(req, limitSchema);
+  if ("error" in parsed) return parsed.error;
+  const { monthlyLimitUsd } = parsed.data;
+  if (!isUuid(id) || !(await setServiceKeyLimit(id, monthlyLimitUsd)))
+    return Response.json({ error: "Service key not found." }, { status: 404 });
+  return Response.json({ id, monthlyLimitUsd });
+}
 
 export async function DELETE(
   req: Request,

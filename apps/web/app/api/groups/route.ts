@@ -23,7 +23,7 @@ export async function POST(req: Request) {
     );
 
   try {
-    const created = await saveGroup({ name: parsed.data.name, userIds });
+    const created = await saveGroup({ ...parsed.data, userIds });
     return Response.json(created, { status: 201 });
   } catch (err) {
     return dbErrorResponse(err);

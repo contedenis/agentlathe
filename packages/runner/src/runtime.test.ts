@@ -50,7 +50,7 @@ import { buildDashboardToolApproval } from "./approval";
 import { getContextLimit } from "./helpers";
 import { loadSkills, type SkillRow } from "./loaders";
 import { loadMemory } from "./memory";
-import { type AgentRunStats, emptyRunStats } from "./recording";
+import { emptyRunStats } from "./recording";
 import {
   buildAgentRuntime,
   buildLoadSkillTool,
@@ -59,7 +59,7 @@ import {
 } from "./runtime";
 import { runScript } from "./sandbox";
 import { streamAgentForUI } from "./stream-ui";
-import { buildTools } from "./tools";
+import { buildTools, type OnChildRun } from "./tools";
 
 const skillRow = (name: string): SkillRow => ({
   id: name,
@@ -536,12 +536,12 @@ describe("buildAgentRuntime — a skill with a script is a tool of its own", () 
   });
 });
 
-describe("buildAgentRuntime — child stats and MCP failures surface in stats()", () => {
-  it("merges child consumption and carries mcpFailures from buildTools", async () => {
-    let reportChild: ((stats: AgentRunStats) => void) | undefined;
+describe("buildAgentRuntime — child runs and MCP failures surface in stats()", () => {
+  it("merges child consumption, keeps what the child did and carries mcpFailures from buildTools", async () => {
+    let reportChild: OnChildRun | undefined;
     vi.mocked(buildTools).mockImplementation(
-      async (_id, _contextLimit, _ctx, _buildSubAgentRuntime, onChildStats) => {
-        reportChild = onChildStats;
+      async (_id, _contextLimit, _ctx, _buildSubAgentRuntime, onChildRun) => {
+        reportChild = onChildRun;
         return {
           tools: {},
           approvalToolNames: new Set<string>(),
@@ -553,13 +553,17 @@ describe("buildAgentRuntime — child stats and MCP failures surface in stats()"
     );
 
     const { stats } = await buildAgentRuntime(agentRow);
-    reportChild?.({
-      ...emptyRunStats(),
-      steps: 4,
-      toolCalls: 1,
-      inputTokens: 50,
-      outputTokens: 20,
-    });
+    const childRun = { toolCallId: "call-1", output: [], subAgents: [] };
+    reportChild?.(
+      {
+        ...emptyRunStats(),
+        steps: 4,
+        toolCalls: 1,
+        inputTokens: 50,
+        outputTokens: 20,
+      },
+      childRun,
+    );
 
     const snapshot = stats();
     expect(snapshot.steps).toBe(4);
@@ -567,6 +571,7 @@ describe("buildAgentRuntime — child stats and MCP failures surface in stats()"
     expect(snapshot.inputTokens).toBe(50);
     expect(snapshot.outputTokens).toBe(20);
     expect(snapshot.mcpFailures).toEqual(["Jira"]);
+    expect(snapshot.subAgents).toEqual([childRun]);
   });
 });
 

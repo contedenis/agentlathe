@@ -13,7 +13,9 @@ import { dropEmptyMessages, isUuid, parseBody } from "@/lib/api-helpers";
 import { blobShaFrom } from "@/lib/attachment-policy";
 import { fileParts, resolveBlobAttachments } from "@/lib/attachments";
 import { getSessionUser } from "@/lib/auth";
+import { answersApproval } from "@/lib/chat-activity";
 import { createRecorder } from "@/lib/run-recorder";
+import { limitReached } from "@/lib/spending";
 
 const chatBodySchema = z.object({
   messages: z.array(z.unknown()),
@@ -69,6 +71,11 @@ export async function POST(
     return Response.json({ error: DRAFT_CONFLICT }, { status: 409 });
   const agent =
     state && draft ? applyDraft(published, state.published, draft) : published;
+
+  const limit = answersApproval(messages.at(-1))
+    ? null
+    : await limitReached({ userId: user?.id });
+  if (limit) return Response.json({ error: limit }, { status: 429 });
 
   // No thread row to look up: the id only groups runs and the client hands it back.
   const threadId = parsed.data.threadId ?? crypto.randomUUID();

@@ -34,6 +34,7 @@ import {
 import { groupChatsByDate } from "@/lib/chat-groups";
 import type { ChatListRow, FolderRow } from "@/lib/chats";
 import { apiRequest } from "@/lib/mutate";
+import { matchesSearch } from "@/lib/search-text";
 import { cn } from "@/lib/utils";
 
 const MENU_ITEM =
@@ -358,9 +359,9 @@ export function ChatSidebar({
     setOpenMobile(false);
   }, [pathname, setOpenMobile]);
 
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim();
   const shown = needle
-    ? chats.filter((chat) => chat.title.toLowerCase().includes(needle))
+    ? chats.filter((chat) => matchesSearch(chat.title, needle))
     : chats;
   const pinned = shown.filter((chat) => chat.pinned);
   const loose = shown.filter((chat) => !chat.pinned && !chat.folderId);

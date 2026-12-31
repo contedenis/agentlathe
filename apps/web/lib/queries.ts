@@ -50,6 +50,7 @@ import { listAgentMemoryStores } from "./queries-memory";
 import { notDraftRun, runDay } from "./queries-metrics";
 import type { EvaluationFilter } from "./run-evaluation-filter";
 import type { RunsFilter } from "./runs-filter";
+import { foldText } from "./search-text";
 
 export function listAgents() {
   return db.select().from(agents).orderBy(desc(agents.createdAt));
@@ -175,11 +176,13 @@ const needsAttentionFilter = or(
   )`,
 );
 
+const foldedAgentName = sql`regexp_replace(normalize(${agents.name}, NFD), '[\\u0300-\\u036f]', '', 'g')`;
+
 function runsWhere(filter: RunsFilter) {
-  const query = filter.q.slice(0, 100);
+  const query = foldText(filter.q.slice(0, 100));
   const escaped = query.replace(/[\\%_]/g, "\\$&");
   const baseFilter = and(
-    query ? ilike(agents.name, `%${escaped}%`) : undefined,
+    query ? ilike(foldedAgentName, `%${escaped}%`) : undefined,
     filter.source ? eq(agentRuns.source, filter.source) : undefined,
     filter.subject ? eq(agentRuns.subjectId, filter.subject) : undefined,
     filter.agent ? eq(agentRuns.agentId, filter.agent) : undefined,
@@ -346,6 +349,7 @@ export async function getRunForReview(id: string) {
       apiKeyName: apiKeys.name,
       input: runTranscripts.input,
       output: runTranscripts.output,
+      subAgents: runTranscripts.subAgents,
       hasTranscript: sql<boolean>`${runTranscripts.runId} is not null`,
     })
     .from(agentRuns)

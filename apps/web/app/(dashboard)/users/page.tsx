@@ -1,5 +1,6 @@
 import { getSettings } from "@agentlathe/db";
 import { GroupsManager } from "@/components/groups-manager";
+import { DefaultMonthlyLimit } from "@/components/monthly-limit";
 import { NewAccountsSwitch } from "@/components/new-accounts-switch";
 import { PageHeader } from "@/components/page-header";
 import { UsersTable } from "@/components/users-table";
@@ -27,6 +28,7 @@ export default async function UsersPage() {
         initial={settings.admitNewUsers}
         allowedDomains={parseAllowedDomains(process.env.AUTH_ALLOWED_DOMAINS)}
       />
+      <DefaultMonthlyLimit limitUsd={settings.monthlyLimitUsd} />
       <UsersTable users={users} currentUserId={user.id} />
       <GroupsManager
         groups={groups}

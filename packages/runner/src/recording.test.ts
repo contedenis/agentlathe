@@ -304,6 +304,7 @@ describe("createRunRecorder — the single writer of the run record", () => {
       judgeModel: "typesafe/jev-1.16",
       builderModel: null,
       admitNewUsers: false,
+      monthlyLimitUsd: null,
     });
   });
 
@@ -450,7 +451,7 @@ describe("createRunRecorder — the single writer of the run record", () => {
     await recorder.attachTranscript([], []);
 
     expect(commitMemoryWrites).not.toHaveBeenCalled();
-    expect(saveRunTranscript).toHaveBeenCalledWith("run-1", [], []);
+    expect(saveRunTranscript).toHaveBeenCalledWith("run-1", [], [], []);
   });
 
   it("reports the memories it saved, so they can be compacted", async () => {
@@ -532,7 +533,12 @@ describe("createRunRecorder — the single writer of the run record", () => {
     await recorder.record({});
     await recorder.attachTranscript(["in"], ["out"]);
 
-    expect(saveRunTranscript).toHaveBeenCalledWith("run-1", ["in"], ["out"]);
+    expect(saveRunTranscript).toHaveBeenCalledWith(
+      "run-1",
+      ["in"],
+      ["out"],
+      [],
+    );
   });
 
   it("scheduled runs always store a transcript too: they are the instance's own automation", async () => {
@@ -543,7 +549,38 @@ describe("createRunRecorder — the single writer of the run record", () => {
     await recorder.record({});
     await recorder.attachTranscript(["in"], ["out"]);
 
-    expect(saveRunTranscript).toHaveBeenCalledWith("run-1", ["in"], ["out"]);
+    expect(saveRunTranscript).toHaveBeenCalledWith(
+      "run-1",
+      ["in"],
+      ["out"],
+      [],
+    );
+  });
+
+  it("stores what the sub-agents did with the transcript, never with the run row", async () => {
+    const subAgents = [
+      {
+        toolCallId: "call-1",
+        output: [{ role: "assistant", content: "done" }],
+        subAgents: [],
+      },
+    ];
+    const recorder = createRunRecorder({
+      agent: agentRow(),
+      source: "dashboard",
+    });
+    await recorder.record({ stats: { ...emptyRunStats(), subAgents } });
+    await recorder.attachTranscript(["in"], ["out"]);
+
+    expect(recordAgentRun).toHaveBeenCalledWith(
+      expect.not.objectContaining({ subAgents: expect.anything() }),
+    );
+    expect(saveRunTranscript).toHaveBeenCalledWith(
+      "run-1",
+      ["in"],
+      ["out"],
+      subAgents,
+    );
   });
 
   it("records the schedule a run came from, and null for every other run", async () => {

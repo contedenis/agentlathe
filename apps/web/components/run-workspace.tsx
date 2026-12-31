@@ -1,6 +1,9 @@
 "use client";
 
-import { CRITERION_DESCRIPTION_MAX_LENGTH } from "@agentlathe/db/constants";
+import {
+  CRITERION_DESCRIPTION_MAX_LENGTH,
+  type SubAgentRun,
+} from "@agentlathe/db/constants";
 import { isToolUIPart, type UIMessage } from "@agentlathe/runner/chat-ui";
 import { CheckIcon, ChevronDownIcon, CopyIcon } from "lucide-react";
 import { useRef, useState } from "react";
@@ -23,6 +26,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { anchorKey, type FixDraft } from "@/lib/fix-drafts";
 import { apiRequest } from "@/lib/mutate";
 import type { RunEvaluationView } from "@/lib/queries";
+import { toTranscriptMessages } from "@/lib/transcript";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { cn } from "@/lib/utils";
 
@@ -33,8 +37,18 @@ type Counts = {
   denied: number;
 };
 
-function countMessages(messages: UIMessage[]): Counts {
-  const toolParts = messages
+function subAgentMessages(runs: SubAgentRun[]): UIMessage[] {
+  return runs.flatMap((run) => [
+    ...toTranscriptMessages(run.output, "step"),
+    ...subAgentMessages(run.subAgents),
+  ]);
+}
+
+function countMessages(
+  messages: UIMessage[],
+  subAgents: SubAgentRun[],
+): Counts {
+  const toolParts = [...messages, ...subAgentMessages(subAgents)]
     .flatMap((message) => message.parts)
     .filter(isToolUIPart);
   return {
@@ -120,6 +134,7 @@ export function RunWorkspace({
   source,
   draftsEndpoint,
   messages,
+  subAgents = [],
   initialFixDrafts,
   evaluations,
   hasActiveCriteria,
@@ -130,6 +145,7 @@ export function RunWorkspace({
   source: string;
   draftsEndpoint: string;
   messages: UIMessage[];
+  subAgents?: SubAgentRun[];
   initialFixDrafts: FixDraft[];
   evaluations: RunEvaluationView[];
   hasActiveCriteria: boolean;
@@ -207,7 +223,7 @@ export function RunWorkspace({
     });
   }
 
-  const counts = countMessages(messages);
+  const counts = countMessages(messages, subAgents);
   const openCount = fixDrafts.filter((draft) => draft.status === "open").length;
   const attention = evaluations.filter(needsAttention);
   const attentionClass = attention.some(
@@ -230,6 +246,7 @@ export function RunWorkspace({
         <div className="rounded-lg border bg-card p-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
           <TranscriptHistory
             messages={messages}
+            subAgents={subAgents}
             registerRef={registerRef}
             highlightedKey={highlightedKey}
             onAnnotate={setAnnotateTarget}

@@ -95,6 +95,7 @@ describe("recordAgentRun / deleteExpiredAgentRuns (requires Docker)", () => {
       runId,
       [{ role: "user", content: "hi" }],
       [{ role: "assistant", content: "hello" }],
+      [{ toolCallId: "call-1", output: ["steps"], subAgents: [] }],
     );
 
     const [transcript] = await db
@@ -105,6 +106,9 @@ describe("recordAgentRun / deleteExpiredAgentRuns (requires Docker)", () => {
     expect(transcript.output).toEqual([
       { role: "assistant", content: "hello" },
     ]);
+    expect(transcript.subAgents).toEqual([
+      { toolCallId: "call-1", output: ["steps"], subAgents: [] },
+    ]);
 
     const [run] = await runsFor(agent.id);
     expect(run.threadId).toBe("thread-7");
@@ -112,6 +116,36 @@ describe("recordAgentRun / deleteExpiredAgentRuns (requires Docker)", () => {
     expect(run.warnings).toEqual([
       { code: "memory_missing_subject", message: "No subject." },
     ]);
+  });
+
+  it("keeps a transcript whose tools returned characters jsonb rejects", async () => {
+    const { recordAgentRun, saveRunTranscript, setSettings } = await import(
+      "../../src/runs"
+    );
+    const agent = await makeAgent("odd characters");
+    await setSettings({ trackV1Runs: true });
+    const runId = await recordAgentRun({
+      agentId: agent.id,
+      source: "v1",
+      durationMs: 1,
+    });
+    if (!runId) throw new Error("expected a run id");
+
+    const saved = await saveRunTranscript(
+      runId,
+      [{ role: "user", content: "👍" }],
+      [{ role: "assistant", content: "a\0b" }],
+      [{ toolCallId: "c", output: ["cut \ud83d"], subAgents: [] }],
+    );
+
+    expect(saved).toBe(true);
+    const [row] = await db
+      .select()
+      .from(schema.runTranscripts)
+      .where(eq(schema.runTranscripts.runId, runId));
+    expect(row.input).toEqual([{ role: "user", content: "👍" }]);
+    expect(row.output).toEqual([{ role: "assistant", content: "a\ufffdb" }]);
+    expect(row.subAgents?.[0].output).toEqual(["cut \ufffd"]);
   });
 
   it("records only the sources that are enabled", async () => {

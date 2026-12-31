@@ -1,11 +1,14 @@
 "use client";
 
+import type { SubAgentRun } from "@agentlathe/db/constants";
 import {
   closeUnfinishedCall,
   isToolUIPart,
   type UIMessage,
 } from "@agentlathe/runner/chat-ui";
 import { useState } from "react";
+import { Reasoning } from "@/components/ai-elements/reasoning";
+import { Response } from "@/components/ai-elements/response";
 import {
   deepParseJsonStrings,
   Tool,
@@ -15,6 +18,7 @@ import {
   ToolOutput,
   toolPreview,
 } from "@/components/ai-elements/tool";
+import { toTranscriptMessages } from "@/lib/transcript";
 
 export type MessagePart = UIMessage["parts"][number];
 
@@ -98,18 +102,81 @@ function isUnderWay(part: MessagePart): boolean {
   );
 }
 
+function subAgentRunOf(
+  part: MessagePart,
+  subAgents: SubAgentRun[],
+): SubAgentRun | undefined {
+  if (!isToolUIPart(part)) return undefined;
+  return subAgents.find(
+    (run) => run.toolCallId === part.toolCallId && run.output.length > 0,
+  );
+}
+
+function hidesAttention(run: SubAgentRun): boolean {
+  return (
+    toTranscriptMessages(run.output, "step").some((message) =>
+      message.parts.some(needsAttention),
+    ) || run.subAgents.some(hidesAttention)
+  );
+}
+
+const SECTION_TITLE =
+  "text-xs font-medium tracking-wide text-muted-foreground uppercase";
+
+function SubAgentSteps({ input, run }: { input: unknown; run: SubAgentRun }) {
+  const task = (input as { task?: unknown } | null | undefined)?.task;
+  return (
+    <div className="flex flex-col gap-4 p-4 text-sm">
+      {typeof task === "string" && (
+        <div className="flex flex-col gap-2">
+          <h4 className={SECTION_TITLE}>Task</h4>
+          <p className="whitespace-pre-wrap">{task}</p>
+        </div>
+      )}
+      <div className="flex flex-col gap-2">
+        <h4 className={SECTION_TITLE}>What it did</h4>
+        <div className="flex flex-col gap-1 border-l pl-3">
+          {toTranscriptMessages(run.output, "step").flatMap((message) =>
+            message.parts.map((part, index) => {
+              const key = `${message.id}-${index}`;
+              if (part.type === "text")
+                return <Response key={key}>{part.text}</Response>;
+              if (part.type === "reasoning")
+                return <Reasoning key={key} text={part.text} />;
+              return (
+                <ToolCallDisplay
+                  key={key}
+                  part={part}
+                  subAgents={run.subAgents}
+                />
+              );
+            }),
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ToolCallDisplay({
   part: received,
   running = false,
+  subAgents = [],
 }: {
   part: MessagePart;
   running?: boolean;
+  subAgents?: SubAgentRun[];
 }) {
   const part =
     !running && isUnderWay(received) ? closeUnfinishedCall(received) : received;
+  const subAgentRun = subAgentRunOf(part, subAgents);
   // Frozen at mount: the Collapsible is uncontrolled, and Base UI warns if its
   // default changes when the part transitions (approval-requested → responded).
-  const [defaultOpen] = useState(() => needsAttention(part));
+  const [defaultOpen] = useState(
+    () =>
+      needsAttention(part) ||
+      (subAgentRun !== undefined && hidesAttention(subAgentRun)),
+  );
   if (!isToolUIPart(part)) return null;
 
   return (
@@ -126,7 +193,9 @@ export function ToolCallDisplay({
           part.state === "approval-requested") && (
           <ToolInput input={part.input} />
         )}
+        {subAgentRun && <SubAgentSteps input={part.input} run={subAgentRun} />}
         {part.state === "output-available" &&
+          !subAgentRun &&
           (toolNameOf(part) === "search_knowledge" ? (
             <KnowledgeSearchOutput input={part.input} output={part.output} />
           ) : (

@@ -516,6 +516,10 @@ describe("chat routes against a scripted provider (requires Docker)", () => {
             : part,
       );
       reply = streamText(["All clean."]);
+      await dbModule.db
+        .update(dbModule.users)
+        .set({ monthlyLimitUsd: 0 })
+        .where(eq(dbModule.users.id, ana.id));
       const res = await messagesRoute.POST(
         post(`http://test/api/chats/${chatId}/messages`, ana.cookie, {
           message: { id: paused.id, role: "assistant", parts },
@@ -536,6 +540,46 @@ describe("chat routes against a scripted provider (requires Docker)", () => {
       expect(toolCalls).toEqual([{ target: "tmp" }]);
     } finally {
       await new Promise<void>((resolve) => toolServer.close(() => resolve()));
+    }
+  });
+
+  it("refuses a new message from someone who reached their limit, and keeps the chat as it was", async () => {
+    const ana = await createUser("ana-limit@chat.test", "user");
+    const agent = await createAgent("Limited", "everyone");
+    const { id: chatId } = await (await newChat(ana.cookie, agent.id)).json();
+    await dbModule.db
+      .update(dbModule.users)
+      .set({ monthlyLimitUsd: 0 })
+      .where(eq(dbModule.users.id, ana.id));
+
+    const res = await ask(chatId, ana.cookie, "Hi");
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toContain("spending limit");
+    expect(await messagesOf(chatId)).toHaveLength(0);
+  });
+
+  it("refuses the Playground at the limit, also when the conversation ends in an answer that approves nothing", async () => {
+    const editor = await createUser("editor-limit@chat.test", "editor");
+    const agent = await createAgent("Limited playground", "none");
+    await dbModule.db
+      .update(dbModule.users)
+      .set({ monthlyLimitUsd: 0 })
+      .where(eq(dbModule.users.id, editor.id));
+    const text = (role: string, id: string) => ({
+      id,
+      role,
+      parts: [{ type: "text", text: "hi" }],
+    });
+
+    for (const messages of [
+      [text("user", "u")],
+      [text("user", "u"), text("assistant", "a")],
+    ]) {
+      const res = await playgroundRoute.POST(
+        post("http://test/api/agents/x/chat", editor.cookie, { messages }),
+        { params: Promise.resolve({ id: agent.id }) },
+      );
+      expect(res.status).toBe(429);
     }
   });
 

@@ -14,6 +14,7 @@ export async function listGroups() {
     .select({
       id: userGroups.id,
       name: userGroups.name,
+      monthlyLimitUsd: userGroups.monthlyLimitUsd,
       memberIds: sql<
         string[]
       >`coalesce(array(select ${userGroupMembers.userId}::text from ${userGroupMembers} where ${userGroupMembers.groupId} = ${userGroups.id}), '{}')`,
@@ -44,30 +45,33 @@ export async function saveGroup({
   id,
   name,
   userIds,
+  monthlyLimitUsd,
 }: {
   id?: string;
   name?: string;
   userIds?: string[];
+  monthlyLimitUsd?: number | null;
 }): Promise<{ id: string } | null> {
   return db.transaction(async (tx) => {
     let groupId = id;
     if (!groupId) {
       const [created] = await tx
         .insert(userGroups)
-        .values({ name: name as string })
+        .values({ name: name as string, monthlyLimitUsd })
         .returning({ id: userGroups.id });
       groupId = created.id;
     } else {
-      const [found] = name
-        ? await tx
-            .update(userGroups)
-            .set({ name })
-            .where(eq(userGroups.id, groupId))
-            .returning({ id: userGroups.id })
-        : await tx
-            .select({ id: userGroups.id })
-            .from(userGroups)
-            .where(eq(userGroups.id, groupId));
+      const [found] =
+        name !== undefined || monthlyLimitUsd !== undefined
+          ? await tx
+              .update(userGroups)
+              .set({ name, monthlyLimitUsd })
+              .where(eq(userGroups.id, groupId))
+              .returning({ id: userGroups.id })
+          : await tx
+              .select({ id: userGroups.id })
+              .from(userGroups)
+              .where(eq(userGroups.id, groupId));
       if (!found) return null;
     }
     if (userIds) {

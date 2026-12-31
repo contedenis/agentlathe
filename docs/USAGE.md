@@ -12,7 +12,17 @@ Everyone signs in through the instance's identity provider (see [Sign-in](DEPLOY
 
 **Groups**, at the bottom of **Users**, decide which agents each user sees in the chat. An admin creates a group and picks its members; each agent's **Chat** card, in its **Settings** tab, says who can talk to it: nobody (the default), everyone, or some groups. **Show its reasoning in the chat** (off by default) lets people open the model's reasoning, folded above the answer, when the model shares it; it often repeats the system prompt, the skills and what tools returned, so turn it on only for people who may read those. Editors and admins see every active agent. A user's personal API key reaches the same agents the user sees, and follows their groups as they change.
 
-On **Users**, the switch next to each account turns it off: it is signed out and cannot sign in again until turned back on. Changing a role also signs the account out, so it comes back with the new one. Both take effect within a minute. You cannot change your own account; another admin can. The `ADMIN_EMAIL` account is made an active admin again whenever it signs in.
+On **Users**, the switch next to each account turns it off: it is signed out and cannot sign in again until turned back on. Changing a role also signs the account out, so it comes back with the new one. Both take effect within a minute. You cannot change your own account, except its spending limit; another admin can. The `ADMIN_EMAIL` account is made an active admin again whenever it signs in.
+
+### Spending limits
+
+An admin can limit what each person spends on models in a calendar month, in US dollars. On **Users**, **Monthly spending limit** is everyone's; a group can have another one, which is for each of its members and not shared between them; and so can a person, in the table. The person's own wins, then the highest of their groups, then everyone's; the table says which one applies, and from which group. So adding someone to a group with a higher limit raises theirs: to hold one person down, give them a limit of their own. Click a limit to change it: choose the one inherited or type another. A limit of 0 stops the person from starting runs. To leave someone out of everyone's limit, give them one they will not reach.
+
+It counts what the person starts in the chat, the Playground (drafts and **Try with draft** too) and with their personal API keys, recorded or not. A service key has a limit of its own, set when you create it or later on **API keys**; without one it has none, whatever everyone's limit is. Schedules, the builder, the judge, test cases, the consolidation of memories, the grouping of failures and embeddings are not counted.
+
+At the limit, a new run is refused with the reason and the day it renews, the first of the next month in UTC: in the chat and the Playground, as a 429 with the code `insufficient_quota` on `/v1`, and as a failed call on MCP. A run in progress finishes, approvals included, so the month can end a little over.
+
+The cost is the same as on [Metrics](#metrics): what the provider reported, or an estimate from published prices. A run of a model with no known price adds nothing, and the table says how many there were, so a limit does nothing for a model you run yourself. The step a run was in when it was cut is not counted either.
 
 The `/api/*` routes the dashboard uses take the same session, so the `curl` examples below need your session cookie (`-b 'better-auth.session_token=…'`, copied from the browser) and the role the matching page needs. `/v1` and the MCP endpoint take [API keys](#api-keys) instead.
 
@@ -50,6 +60,8 @@ Files are stored in Postgres, or in an S3-compatible bucket ([DEPLOYMENT.md](DEP
 
 - **Personal** — any editor or admin creates them for themselves. A personal key acts as you: its runs are recorded as yours, and their subject is your account, so an agent with per-subject memory uses your memory whatever `x-subject-id` says. It reaches every active agent, or only the ones you pick, and stops working when your account is turned off or no longer has a role. If you lose the editor role, a key you made keeps working on the agents the chat shows you, and only an admin can revoke it.
 - **Service** — only an admin creates them, for an integration that serves other people: a support widget, a backend, a chat front end. A service key belongs to no one, reaches only the agents it lists, and names each run's subject with `x-subject-id`, so the integration must set that header from the identity it checked. The list shows admins who made each one, so the keys of someone who is no longer an admin can be found and revoked.
+
+An admin can give a service key a [monthly spending limit](#spending-limits); what a personal key spends counts for its owner.
 
 **Revoke** stops a key at once; its runs keep showing which key started them. Admins see and can revoke everyone's keys. Each run page says who started it: the person in the Playground, the key (and its owner) on `/v1` and MCP.
 
@@ -211,6 +223,8 @@ Three guards, all of which return an error string to the model rather than throw
 
 Children always run headless, so an approval-gated tool inside a sub-agent is denied, not executed.
 
+**What a sub-agent did** is on the page of the run that called it. Open the call and you see the task it was given, its steps and the tools it called, with their results; if it called another sub-agent, that one opens the same way. A call that hides a denied or failed one opens by itself, and the counts on that page include them; **Metrics** counts only the call to the sub-agent. It is part of the run's transcript, so it is stored and expires with it, whatever the sub-agent's own recording setting says. The judge still reads only the task and the final answer, and the chat does not show it to people. When a run goes on after an approval, what a sub-agent did before it is on the run that asked for the approval.
+
 ## Schedules
 
 A schedule sends a fixed message to an agent on a repeating trigger and records the run, with nobody calling it. In the UI: **Schedules → New schedule**.
@@ -309,7 +323,7 @@ curl -X POST http://localhost:3000/api/agents \
 
 `type` is `none`, `agent`, `agent_subject` or `custom`; `custom` also takes `memoryKey`. Over the API every `settings` field is required, and `charLimit` runs from 1,000 to 20,000. Switching type keeps the old memory's entries, off, until you switch back. Changing a custom key starts an empty memory for the new key; the old key's entries stay on the memory's page, and come back if you set the old key again. The other `/api/memory-stores` routes are the dashboard's own and may change between versions.
 
-**Forgetting a subject.** Admins only. **Forget subject**, on a per-subject memory or on **Runs** filtered by a subject, deletes that subject's memory in every agent, with its history; the transcripts and fix notes of its runs, and the test cases copied from them; and the schedules that act for it; for a person's id, also their chats, folders and ratings, and their id and API keys on the runs they started or reviewed. The runs stay, without the subject, so metrics do not change, and so do the failures its notes were grouped under. It cannot be undone, so keep it for when someone's data has to go: when a person only leaves, turn their account off on **Users**, which deletes nothing. What its runs wrote into an agent memory or a custom-key one stays there: delete it by hand. A run for that subject still in progress when you forget it can save to its memory when it ends, and is recorded with the subject: forget again once its traffic has stopped.
+**Forgetting a subject.** Admins only. **Forget subject**, on a per-subject memory or on **Runs** filtered by a subject, deletes that subject's memory in every agent, with its history; the transcripts and fix notes of its runs, and the test cases copied from them; and the schedules that act for it; for a person's id, also their chats, folders and ratings, what they spent each month, so their [limit](#spending-limits) starts again, and their id and API keys on the runs they started or reviewed. The runs stay, without the subject, so metrics do not change, and so do the failures its notes were grouped under. It cannot be undone, so keep it for when someone's data has to go: when a person only leaves, turn their account off on **Users**, which deletes nothing. What its runs wrote into an agent memory or a custom-key one stays there: delete it by hand. A run for that subject still in progress when you forget it can save to its memory when it ends, and is recorded with the subject: forget again once its traffic has stopped.
 
 ```bash
 curl -X POST http://localhost:3000/api/subjects/forget \
@@ -380,7 +394,7 @@ Three tables, deliberately separated:
 
 - **`agent_runs`** — one row per call: agent, source (`dashboard` / `v1` / `mcp` / `schedule` / `chat` / `draft`), status (`ok` / `error` / `interrupted`), `thread_id`, `subject_id`, model, duration, steps, tool calls, in, cached and out tokens, cost, approvals requested and granted, error. **No message content.**
 - **`agent_run_calls`** — one row per invocation inside a run: `kind` (`tool`, `mcp`, `sub_agent`, `skill`, `memory`, `knowledge`), name, duration, status (`ok` / `error` / `denied` / `interrupted`). This is what makes "which tool is slow, which one keeps getting denied" answerable. A skill's script is a `skill` call under its tool name (`skill_…`); loading the skill's text is a `skill` call under the skill's name.
-- **`run_transcripts`** — the actual input and output messages, keyed 1:1 on the run.
+- **`run_transcripts`** — the actual input and output messages, with what the [sub-agents](#sub-agents) did, keyed 1:1 on the run.
 
 Each run also points at the **agent version** it ran with: a hash of the agent's behavior-relevant configuration (model, prompt, step limit, skills and their scripts, tools, MCP selections, sub-agents, memory settings, knowledge collections and their modes) taken when the run started. The run detail page shows its first 8 characters next to the duration, so two runs with the same short hash ran with the same configuration; clicking it opens that configuration: prompt, skills, tools, MCP selections, sub-agents, memory and knowledge. MCP auth headers are never part of it, and of a tool or server URL only scheme and host stay readable; the rest is stored as a short digest.
 
@@ -607,7 +621,7 @@ Tools flagged `needsApproval` are **automatically denied** on `/v1` — it is he
 
 **What is ignored.** Every other parameter, such as `temperature`, `top_p`, `max_tokens` and `stop`, has no effect: the agent answers as you built and tested it, whoever calls it. `tools` has none either, since an agent only uses the tools it has here, and the run shows a warning when a client sends them.
 
-**Errors.** A run that fails answers with `The server had an error while processing your request.` (`type: "api_error"`), as a 500 or, when streaming, as a final `error` frame with no `[DONE]`. A streaming run stopped by the time limit ends with `The run exceeded its time limit.` instead; a non-streaming one returns the same generic 500. The provider's or the tool's own message is not sent to the client: it is on the run, on the **Runs** page, when the run is recorded. The MCP endpoint does answer with the error's message.
+**Errors.** A key at its [spending limit](#spending-limits) gets a 429 with `code: "insufficient_quota"`. A run that fails answers with `The server had an error while processing your request.` (`type: "api_error"`), as a 500 or, when streaming, as a final `error` frame with no `[DONE]`. A streaming run stopped by the time limit ends with `The run exceeded its time limit.` instead; a non-streaming one returns the same generic 500. The provider's or the tool's own message is not sent to the client: it is on the run, on the **Runs** page, when the run is recorded. The MCP endpoint does answer with the error's message.
 
 ### MCP endpoint (one per agent)
 
@@ -645,7 +659,7 @@ Two things get stored, and they are governed separately:
 | | What it stores | Default | Where to change it |
 |---|---|---|---|
 | **Run** | One row: agent, source, status, duration, steps, tokens, tool calls. No message content. | Playground, chat and schedules **on**; API and MCP **off** | "What to record" in **Settings** (`/settings`), or `PATCH /api/settings` |
-| **Transcript** | The actual messages of the call, input and output. | Playground, chat and schedules **always**; API and MCP **off** | "Record external traffic" on the agent |
+| **Transcript** | The actual messages of the call, input and output, and what its sub-agents did. | Playground, chat and schedules **always**; API and MCP **off** | "Record external traffic" on the agent |
 
 So the default is: your own experiments and the chat are recorded, `/v1` and MCP traffic is not — until you decide otherwise, per agent.
 
@@ -655,7 +669,7 @@ Retention is TTL-based and swept lazily (on page loads, and every ten minutes or
 
 **Evaluated transcripts leave the instance.** When an agent has active criteria, each run that is evaluated (or previewed against a draft criterion) is sent to the judge as text: TypeSafe's Jev, through OpenRouter by default or the host `JUDGE_URL` names, or OpenAI when it is your provider. Agents without criteria send nothing, and switching off "Evaluate new runs automatically" limits it to the runs you evaluate by hand.
 
-**Memory has no TTL.** Entries and every past version stay until you delete the memory or its agent: deleting an entry hides it but keeps its history, which can be restored. Forgetting a subject removes that subject's memory and transcripts and, when the subject is a person's id, their chats, folders and ratings and the attachments nothing else uses. Like transcripts, memory is not redacted: the agent's tools refuse an entry that looks like a credential, and nothing else is checked.
+**Memory has no TTL.** Entries and every past version stay until you delete the memory or its agent: deleting an entry hides it but keeps its history, which can be restored. Forgetting a subject removes that subject's memory and transcripts and, when the subject is a person's id, their chats, folders and ratings, what they spent each month and the attachments nothing else uses. Like transcripts, memory is not redacted: the agent's tools refuse an entry that looks like a credential, and nothing else is checked.
 
 **The builder sends your catalog to its model.** When someone uses the [builder](#the-agent-builder), the names and descriptions of what the instance has go to the builder's model at your provider, and for an existing agent also its configuration and the notes, verdicts and transcripts the builder reads. Its conversations are not recorded on the server; they stay in the browser tab. See [SECURITY.md](../SECURITY.md#the-builder-sends-your-catalog-to-its-model).
 

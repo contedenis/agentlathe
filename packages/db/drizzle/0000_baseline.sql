@@ -196,13 +196,15 @@ CREATE TABLE "api_keys" (
 	"token_hash" text NOT NULL,
 	"token_prefix" text NOT NULL,
 	"all_agents" boolean DEFAULT false NOT NULL,
+	"monthly_limit_usd" double precision,
 	"last_used_at" timestamp with time zone,
 	"revoked_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "api_keys_token_hash_unique" UNIQUE("token_hash"),
 	CONSTRAINT "api_keys_kind_check" CHECK ("api_keys"."kind" in ('personal','service')),
 	CONSTRAINT "api_keys_owner_check" CHECK (("api_keys"."kind" = 'personal') = ("api_keys"."owner_user_id" is not null)),
-	CONSTRAINT "api_keys_service_scope_check" CHECK ("api_keys"."kind" = 'personal' or not "api_keys"."all_agents")
+	CONSTRAINT "api_keys_service_scope_check" CHECK ("api_keys"."kind" = 'personal' or not "api_keys"."all_agents"),
+	CONSTRAINT "api_keys_monthly_limit_check" CHECK ("api_keys"."monthly_limit_usd" is null or ("api_keys"."kind" = 'service' and "api_keys"."monthly_limit_usd" >= 0))
 );
 --> statement-breakpoint
 CREATE TABLE "attachment_blobs" (
@@ -423,6 +425,18 @@ CREATE TABLE "memory_stores" (
 	CONSTRAINT "memory_stores_char_limit_check" CHECK ("memory_stores"."char_limit" between 1 and 20000)
 );
 --> statement-breakpoint
+CREATE TABLE "monthly_spending" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"month" date NOT NULL,
+	"user_id" uuid,
+	"api_key_id" uuid,
+	"cost_usd" double precision DEFAULT 0 NOT NULL,
+	"unpriced_runs" integer DEFAULT 0 NOT NULL,
+	CONSTRAINT "monthly_spending_user_id_month_unique" UNIQUE("user_id","month"),
+	CONSTRAINT "monthly_spending_api_key_id_month_unique" UNIQUE("api_key_id","month"),
+	CONSTRAINT "monthly_spending_payer_check" CHECK (("monthly_spending"."user_id" is null) <> ("monthly_spending"."api_key_id" is null))
+);
+--> statement-breakpoint
 CREATE TABLE "run_attachments" (
 	"run_id" uuid NOT NULL,
 	"sha256" text NOT NULL,
@@ -465,6 +479,7 @@ CREATE TABLE "run_transcripts" (
 	"run_id" uuid PRIMARY KEY NOT NULL,
 	"input" jsonb NOT NULL,
 	"output" jsonb NOT NULL,
+	"sub_agents" jsonb,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -533,9 +548,11 @@ CREATE TABLE "settings" (
 	"judge_model" text DEFAULT 'typesafe/jev-1.16' NOT NULL,
 	"builder_model" text,
 	"admit_new_users" boolean DEFAULT false NOT NULL,
+	"monthly_limit_usd" double precision,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "settings_ttl_check" CHECK ("settings"."agent_run_ttl_days" >= 0),
-	CONSTRAINT "settings_transcript_ttl_check" CHECK ("settings"."transcript_ttl_days" >= 0)
+	CONSTRAINT "settings_transcript_ttl_check" CHECK ("settings"."transcript_ttl_days" >= 0),
+	CONSTRAINT "settings_monthly_limit_check" CHECK ("settings"."monthly_limit_usd" >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "skills" (
@@ -632,8 +649,10 @@ CREATE TABLE "user_group_members" (
 CREATE TABLE "user_groups" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"name" text NOT NULL,
+	"monthly_limit_usd" double precision,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "user_groups_name_unique" UNIQUE("name")
+	CONSTRAINT "user_groups_name_unique" UNIQUE("name"),
+	CONSTRAINT "user_groups_monthly_limit_check" CHECK ("user_groups"."monthly_limit_usd" >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "users" (
@@ -644,10 +663,12 @@ CREATE TABLE "users" (
 	"image" text,
 	"role" text DEFAULT 'pending' NOT NULL,
 	"disabled" boolean DEFAULT false NOT NULL,
+	"monthly_limit_usd" double precision,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "users_email_unique" UNIQUE("email"),
-	CONSTRAINT "users_role_check" CHECK ("users"."role" in ('admin','editor','user','pending'))
+	CONSTRAINT "users_role_check" CHECK ("users"."role" in ('admin','editor','user','pending')),
+	CONSTRAINT "users_monthly_limit_check" CHECK ("users"."monthly_limit_usd" >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "verifications" (
@@ -715,6 +736,8 @@ ALTER TABLE "memory_proposals" ADD CONSTRAINT "memory_proposals_entry_id_memory_
 ALTER TABLE "memory_proposals" ADD CONSTRAINT "memory_proposals_run_id_agent_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."agent_runs"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "memory_proposals" ADD CONSTRAINT "memory_proposals_partition_fk" FOREIGN KEY ("store_id","partition_key") REFERENCES "public"."memory_partitions"("store_id","partition_key") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "memory_stores" ADD CONSTRAINT "memory_stores_owner_agent_id_agents_id_fk" FOREIGN KEY ("owner_agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "monthly_spending" ADD CONSTRAINT "monthly_spending_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "monthly_spending" ADD CONSTRAINT "monthly_spending_api_key_id_api_keys_id_fk" FOREIGN KEY ("api_key_id") REFERENCES "public"."api_keys"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "run_attachments" ADD CONSTRAINT "run_attachments_run_id_run_transcripts_run_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."run_transcripts"("run_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "run_attachments" ADD CONSTRAINT "run_attachments_sha256_attachment_blobs_sha256_fk" FOREIGN KEY ("sha256") REFERENCES "public"."attachment_blobs"("sha256") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "run_evaluations" ADD CONSTRAINT "run_evaluations_run_id_agent_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."agent_runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

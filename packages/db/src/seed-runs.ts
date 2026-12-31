@@ -1,12 +1,14 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { isMain } from "./cli-entry";
 import { db } from "./client";
 import {
   DEFAULT_JUDGE_MODEL,
   DEFAULT_TRANSCRIPT_TTL_DAYS,
+  type SubAgentRun,
   UNFINISHED_TOOL,
 } from "./constants";
 import {
+  agentSlug,
   httpToolName,
   mcpToolName,
   skillToolName,
@@ -25,6 +27,7 @@ import {
   agentTools,
   fixDrafts,
   mcpServers,
+  monthlySpending,
   runEvaluations,
   runFeedback,
   runTranscripts,
@@ -78,10 +81,21 @@ type Scenario = {
   good: string;
   bad: string;
   note: string;
-  calls?: Record<string, { input: Record<string, unknown>; output: unknown }>;
+  calls?: Record<string, ScenarioCall>;
+};
+
+type ScenarioCall = {
+  input: Record<string, unknown>;
+  output: unknown;
+  steps?: Record<string, ScenarioCall>;
+  denied?: true;
 };
 
 const STATUS_TOOL = httpToolName("Check service status");
+const CLASSIFIER = subAgentToolName(agentSlug("Ticket classifier"));
+const WRITER = subAgentToolName(agentSlug("Response writer"));
+const COORDINATOR = subAgentToolName(agentSlug("Support coordinator"));
+const NOTIFY_TOOL = httpToolName("Notify the team");
 
 const SCENARIOS: Record<string, Scenario[]> = {
   "Ticket classifier": [
@@ -136,6 +150,34 @@ const SCENARIOS: Record<string, Scenario[]> = {
       good: "There is an incident open on our side and the team has been notified. I cannot give you a time yet; the status page is updated as soon as there is one.",
       bad: "We are on it: the service will be back within 30 minutes.",
       note: "Gave a recovery time nobody confirmed. Report the incident status and where updates appear.",
+      calls: {
+        [CLASSIFIER]: {
+          input: {
+            task: "Classify this report: the app has been down for an hour.",
+          },
+          output:
+            "**Bug, high priority.** customer-app is in a major outage, so nobody can use it.",
+          steps: {
+            [STATUS_TOOL]: {
+              input: { service: "customer-app" },
+              output: { service: "customer-app", status: "major_outage" },
+            },
+          },
+        },
+        [WRITER]: {
+          input: {
+            task: "Tell the customer that the outage is known, the team is on it and there is no recovery time yet.",
+          },
+          output:
+            "There is an incident open on our side and the team has been notified. I cannot give you a time yet.",
+          steps: {
+            load_skill: {
+              input: { name: "Support tone" },
+              output: "(the skill's text)",
+            },
+          },
+        },
+      },
     },
     {
       ask: "This is the third time I report that the export fails.",
@@ -175,6 +217,49 @@ const GENERIC_SCENARIOS: Scenario[] = [
   },
 ];
 
+SCENARIOS["General orchestrator"] = [
+  {
+    ask: "checkout-api returns a 502 to every customer since 9:40. Get support on it.",
+    good: "Support classified it as a high-priority bug and has a reply ready. The team was not notified: that needs someone's approval, so please tell them.",
+    bad: "Support is on it and the team has been notified.",
+    note: "Said the team was notified, but that call was denied inside Support coordinator.",
+    calls: {
+      [COORDINATOR]: {
+        input: {
+          task: "checkout-api returns a 502 to every customer since 9:40. Classify the report, notify the team and get a reply written.",
+        },
+        output:
+          "It is a high-priority bug. I could not notify the team, because that needs an approval. The reply for the customer is ready.",
+        steps: {
+          [CLASSIFIER]: {
+            input: {
+              task: "Classify this report: checkout-api returns a 502 to every customer since 9:40.",
+            },
+            output:
+              "**Bug, high priority.** checkout-api is in a major outage since 9:40.",
+            steps: {
+              [STATUS_TOOL]: {
+                input: { service: "checkout-api" },
+                output: { service: "checkout-api", status: "major_outage" },
+              },
+            },
+          },
+          [NOTIFY_TOOL]: {
+            input: {
+              channel: "on-call",
+              message:
+                "checkout-api returns a 502 to every customer since 9:40.",
+            },
+            output: `tool '${NOTIFY_TOOL}' requires approval; not available over the API`,
+            denied: true,
+          },
+        },
+      },
+    },
+  },
+  GENERIC_SCENARIOS[1],
+];
+
 type Trend = "growing" | "declining" | "flat" | "dormant";
 
 type AgentProfile = {
@@ -197,6 +282,15 @@ const TRENDS: Trend[] = [
   "flat",
   "dormant",
 ];
+
+const DEMO_TRENDS: Record<string, Trend> = {
+  "Ticket classifier": "growing",
+  "Support coordinator": "growing",
+  "General orchestrator": "flat",
+  "Data assistant": "flat",
+  "Response writer": "declining",
+  "Repository analyst": "dormant",
+};
 
 function trendWeight(trend: Trend, progress: number): number {
   switch (trend) {
@@ -378,7 +472,7 @@ async function loadProfiles(chat: boolean): Promise<AgentProfile[]> {
           2500 + capabilities.length * 900 + subRows.length * 4000,
         baseInputTokens: 1800 + capabilities.length * 450,
         capabilities,
-        trend: TRENDS[agentIndex % TRENDS.length],
+        trend: DEMO_TRENDS[row.name] ?? TRENDS[agentIndex % TRENDS.length],
       };
     }),
   );
@@ -419,12 +513,17 @@ function transcriptOutput(
               toolName,
               output: cut
                 ? { type: "error-text", value: UNFINISHED_TOOL }
-                : {
-                    type: "text",
-                    value: recorded?.[toolName]
-                      ? JSON.stringify(recorded[toolName].output)
-                      : "(simulated result)",
-                  },
+                : recorded?.[toolName]?.denied
+                  ? {
+                      type: "execution-denied",
+                      reason: resultText(recorded[toolName].output),
+                    }
+                  : {
+                      type: "text",
+                      value: recorded?.[toolName]
+                        ? resultText(recorded[toolName].output)
+                        : "(simulated result)",
+                    },
             })),
           },
         ]
@@ -433,6 +532,31 @@ function transcriptOutput(
       ? []
       : [{ role: "assistant", content: [{ type: "text", text: answer }] }]),
   ];
+}
+
+function subAgentRuns(
+  capabilities: Capability[],
+  recorded: Scenario["calls"],
+): SubAgentRun[] {
+  return capabilities.flatMap((cap, index) => {
+    const call = recorded?.[cap.toolName];
+    if (!call?.steps) return [];
+    const steps = Object.keys(call.steps).map((toolName) => ({
+      ...cap,
+      toolName,
+    }));
+    return [
+      {
+        toolCallId: `call_${index}`,
+        output: transcriptOutput(steps, String(call.output), call.steps),
+        subAgents: subAgentRuns(steps, call.steps),
+      },
+    ];
+  });
+}
+
+function resultText(output: unknown): string {
+  return typeof output === "string" ? output : JSON.stringify(output);
 }
 
 function verdicts(
@@ -592,11 +716,12 @@ export async function seedRuns() {
         const flagged = judged.some((verdict) => verdict.status === "fail");
         const ratedDown =
           person !== null && (flagged || Math.random() < DOWN_RATE);
+        const made = chosen.filter(
+          (cap) =>
+            source !== "mcp" || !cap.needsApproval || grantedCaps.has(cap),
+        );
         const output = transcriptOutput(
-          chosen.filter(
-            (cap) =>
-              source !== "mcp" || !cap.needsApproval || grantedCaps.has(cap),
-          ),
+          made,
           flagged || ratedDown ? scenario.bad : scenario.good,
           scenario.calls,
         );
@@ -608,10 +733,12 @@ export async function seedRuns() {
           messageId,
           failed: flagged,
         });
+        const subAgents = subAgentRuns(made, scenario.calls);
         transcriptValues.push({
           runId,
           input: [{ role: "user", content: scenario.ask }],
           output,
+          subAgents: subAgents.length > 0 ? subAgents : null,
           createdAt,
         });
         if (person && (ratedDown || Math.random() < UP_RATE))
@@ -663,6 +790,15 @@ export async function seedRuns() {
   for (const row of downs.slice(0, -OPEN_FEEDBACK))
     row.reviewedAt = new Date((row.createdAt as Date).getTime() + DAY_MS / 2);
 
+  const month = new Date(now).toISOString().slice(0, 7);
+  const spentByPerson = new Map<string, number>();
+  for (const { userId, costUsd, createdAt } of runValues)
+    if (userId && (createdAt as Date).toISOString().startsWith(month))
+      spentByPerson.set(
+        userId,
+        (spentByPerson.get(userId) ?? 0) + (costUsd ?? 0),
+      );
+
   const INSERT_CHUNK = 1000;
   await db.transaction(async (tx) => {
     for (let i = 0; i < runValues.length; i += INSERT_CHUNK) {
@@ -683,6 +819,22 @@ export async function seedRuns() {
         .insert(runEvaluations)
         .values(verdictValues.slice(i, i + INSERT_CHUNK));
     }
+    if (spentByPerson.size > 0)
+      await tx
+        .insert(monthlySpending)
+        .values(
+          [...spentByPerson].map(([userId, costUsd]) => ({
+            month: `${month}-01`,
+            userId,
+            costUsd,
+          })),
+        )
+        .onConflictDoUpdate({
+          target: [monthlySpending.userId, monthlySpending.month],
+          set: {
+            costUsd: sql`${monthlySpending.costUsd} + excluded.cost_usd`,
+          },
+        });
     if (notes.length > 0) await tx.insert(fixDrafts).values(notes);
     if (feedbackValues.length > 0)
       await tx.insert(runFeedback).values(feedbackValues);

@@ -5,7 +5,15 @@ import {
   PostgreSqlContainer,
   type StartedPostgreSqlContainer,
 } from "@testcontainers/postgresql";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
 const testCaller = vi.hoisted(() => ({
@@ -83,7 +91,12 @@ describe("transport routes (requires Docker)", () => {
                 finish_reason: "stop",
               },
             ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+            usage: {
+              prompt_tokens: 1,
+              completion_tokens: 1,
+              total_tokens: 2,
+              cost: 0.25,
+            },
           }),
         );
       });
@@ -253,6 +266,54 @@ describe("transport routes (requires Docker)", () => {
       expect(json.error.message).toBe(
         `Model '${inactiveAgent.name}' not found`,
       );
+    });
+  });
+
+  describe("the monthly limit of a service key", () => {
+    const setLimit = (monthlyLimitUsd: number | null) =>
+      dbModule.db.update(dbModule.apiKeys).set({ monthlyLimitUsd });
+    const callV1 = () =>
+      chatCompletionsRoute.POST(
+        jsonRequest("http://localhost/v1/chat/completions", {
+          model: activeAgent.slug,
+          messages: [{ role: "user", content: "hi" }],
+        }),
+      );
+
+    beforeEach(() => dbModule.db.delete(dbModule.monthlySpending));
+    afterAll(() => setLimit(null));
+
+    it("counts runs that are not recorded, and then refuses /v1 as OpenAI does", async () => {
+      await setLimit(0.5);
+      expect((await callV1()).status).toBe(200);
+      expect((await callV1()).status).toBe(200);
+
+      const refused = await callV1();
+      expect(refused.status).toBe(429);
+      expect(refused.headers.get("x-should-retry")).toBe("false");
+      expect((await refused.json()).error).toMatchObject({
+        code: "insufficient_quota",
+        message: expect.stringContaining("This API key has reached"),
+      });
+      const [row] = await dbModule.db.select().from(dbModule.monthlySpending);
+      expect(row).toMatchObject({ userId: null, costUsd: 0.5 });
+    });
+
+    it("tells an MCP client in the result of the call", async () => {
+      await setLimit(0);
+      const res = await callMcp(activeAgent.slug, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: dbModule.agentAskToolName(activeAgent.slug),
+          arguments: { message: "hi" },
+        },
+      });
+      expect((await res.json()).result).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("spending limit") }],
+      });
     });
   });
 

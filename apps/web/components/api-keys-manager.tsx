@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
+import { MonthlyLimit, SpentThisMonth } from "@/components/monthly-limit";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -59,6 +60,7 @@ function CreateKeyDialog({
   const [kind, setKind] = useState<ApiKeyKind>("personal");
   const [restrict, setRestrict] = useState(false);
   const [agentIds, setAgentIds] = useState<string[]>([]);
+  const [limit, setLimit] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,12 +85,15 @@ function CreateKeyDialog({
           name,
           kind,
           agentIds: scoped ? agentIds : null,
+          monthlyLimitUsd:
+            kind === "service" && limit.trim() !== "" ? Number(limit) : null,
         }),
       });
       setName("");
       setKind("personal");
       setRestrict(false);
       setAgentIds([]);
+      setLimit("");
       onCreated(token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error.");
@@ -190,6 +195,24 @@ function CreateKeyDialog({
                   </Label>
                 </div>
               ))}
+            </div>
+          )}
+          {kind === "service" && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="key-limit">Monthly limit (USD)</Label>
+              <Input
+                id="key-limit"
+                type="number"
+                min={0}
+                step="any"
+                value={limit}
+                onChange={(e) => setLimit(e.target.value)}
+                placeholder="No limit"
+              />
+              <span className="text-xs text-muted-foreground">
+                What the key can spend on models in a calendar month. You can
+                change it later.
+              </span>
             </div>
           )}
           {error && <p className="text-sm text-destructive">{error}</p>}
@@ -309,6 +332,12 @@ export function ApiKeysManager({
               <TableRow>
                 <TableHead>Key</TableHead>
                 <TableHead>Agents</TableHead>
+                {isAdmin && (
+                  <>
+                    <TableHead className="w-32">Spent this month</TableHead>
+                    <TableHead className="w-40">Monthly limit</TableHead>
+                  </>
+                )}
                 <TableHead className="w-28">Last used</TableHead>
                 <TableHead className="w-28">Created</TableHead>
                 <TableHead className="w-24" />
@@ -343,6 +372,32 @@ export function ApiKeysManager({
                   <TableCell className="max-w-xs truncate text-[12.5px] text-muted-foreground">
                     {scopeLabel(key)}
                   </TableCell>
+                  {isAdmin &&
+                    (key.kind === "service" ? (
+                      <>
+                        <TableCell>
+                          <SpentThisMonth
+                            spentUsd={key.spentUsd}
+                            unpricedRuns={key.unpricedRuns}
+                            limitUsd={key.monthlyLimitUsd}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <MonthlyLimit
+                            endpoint={`/api/api-keys/${key.id}`}
+                            label={`Monthly limit of ${key.name}`}
+                            limitUsd={key.monthlyLimitUsd}
+                          />
+                        </TableCell>
+                      </>
+                    ) : (
+                      <TableCell
+                        colSpan={2}
+                        className="text-[12.5px] text-muted-foreground"
+                      >
+                        Counts for its owner
+                      </TableCell>
+                    ))}
                   <TableCell className="text-[12.5px] text-muted-foreground">
                     {formatDate(key.lastUsedAt)}
                   </TableCell>

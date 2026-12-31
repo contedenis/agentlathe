@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import { parseBody } from "@/lib/api-helpers";
 import { requireRole } from "@/lib/auth";
+import { monthlyLimitSchema } from "@/lib/limit-schema";
 
 const trackingSchema = z
   .object({
@@ -29,6 +30,7 @@ const trackingSchema = z
     judgeModel: z.string().trim().min(1).max(200).optional(),
     builderModel: z.string().trim().min(1).max(200).nullable().optional(),
     admitNewUsers: z.boolean().optional(),
+    monthlyLimitUsd: monthlyLimitSchema,
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: "Send at least one field.",

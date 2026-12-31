@@ -4,6 +4,7 @@ import {
   db,
   httpToolName,
   mcpToolName,
+  type SubAgentRun,
   subAgentToolName,
   tools,
 } from "@agentlathe/db";
@@ -12,7 +13,13 @@ import {
   type ListToolsResult,
   type MCPClient,
 } from "@ai-sdk/mcp";
-import { type JSONSchema7, jsonSchema, type ToolSet, tool } from "ai";
+import {
+  type JSONSchema7,
+  jsonSchema,
+  type ModelMessage,
+  type ToolSet,
+  tool,
+} from "ai";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { type ApprovalStrategy, buildHeadlessToolApproval } from "./approval";
@@ -466,14 +473,17 @@ export type BuildSubAgentRuntime = (
     }) => Promise<{ text: string }>;
   };
   cleanup: () => Promise<void>;
+  output: () => ModelMessage[];
   stats: () => AgentRunStats;
 }>;
+
+export type OnChildRun = (stats: AgentRunStats, run: SubAgentRun) => void;
 
 export async function buildSubAgentTools(
   parentId: string,
   ctx: RuntimeCtx,
   buildSubAgentRuntime: BuildSubAgentRuntime,
-  onChildStats?: (stats: AgentRunStats) => void,
+  onChildRun?: OnChildRun,
   links?: AgentLinks,
 ): Promise<ToolSet> {
   const children = await loadSubAgents(parentId, links);
@@ -485,7 +495,7 @@ export async function buildSubAgentTools(
       inputSchema: z.object({
         task: z.string().describe("Task for the sub-agent"),
       }),
-      execute: async ({ task }, { abortSignal }) => {
+      execute: async ({ task }, { abortSignal, toolCallId }) => {
         if (ctx.callStack.has(childId))
           return "Error: sub-agent cycle detected.";
         if (ctx.depth >= MAX_DEPTH)
@@ -502,21 +512,28 @@ export async function buildSubAgentTools(
           memoryDrafts: ctx.memoryDrafts,
           testing: ctx.testing,
         };
-        const { agent, cleanup, stats } = await buildSubAgentRuntime(
+        const { agent, cleanup, output, stats } = await buildSubAgentRuntime(
           childId,
           childCtx,
           { buildApproval: buildHeadlessToolApproval },
         );
         try {
-          const output = await agent.generate({
+          const { text } = await agent.generate({
             prompt: task,
             abortSignal,
             timeout: runTimeout(),
           });
-          return output.text;
+          return text;
         } finally {
+          if (onChildRun) {
+            const childStats = stats();
+            onChildRun(childStats, {
+              toolCallId,
+              output: output(),
+              subAgents: childStats.subAgents,
+            });
+          }
           await cleanup();
-          onChildStats?.(stats());
         }
       },
     });
@@ -530,7 +547,7 @@ export async function buildTools(
   contextLimit: number,
   ctx: RuntimeCtx,
   buildSubAgentRuntime: BuildSubAgentRuntime,
-  onChildStats?: (stats: AgentRunStats) => void,
+  onChildRun?: OnChildRun,
   links?: AgentLinks,
 ): Promise<{
   tools: ToolSet;
@@ -542,7 +559,7 @@ export async function buildTools(
   const [httpOutcome, mcpOutcome, subAgentOutcome] = await Promise.allSettled([
     loadHttpTools(agentId, contextLimit, links),
     loadMcpTools(agentId, contextLimit, links),
-    buildSubAgentTools(agentId, ctx, buildSubAgentRuntime, onChildStats, links),
+    buildSubAgentTools(agentId, ctx, buildSubAgentRuntime, onChildRun, links),
   ]);
   // A sibling failure must not leak the MCP clients that already connected.
   if (

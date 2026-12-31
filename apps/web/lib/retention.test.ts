@@ -29,6 +29,7 @@ const settings: AppSettings = {
   judgeModel: "typesafe/jev-1.16",
   builderModel: null,
   admitNewUsers: false,
+  monthlyLimitUsd: null,
 };
 
 describe("scheduleRetentionSweep", () => {

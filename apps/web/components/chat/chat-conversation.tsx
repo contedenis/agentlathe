@@ -20,7 +20,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { Composer } from "@/components/ai-elements/composer";
 import {
@@ -56,6 +56,7 @@ import {
   type ChatActivity,
   interruptionCause,
 } from "@/lib/chat-activity";
+import { RequestError, throwIfFailed } from "@/lib/mutate";
 import type { ChatFeedback } from "@/lib/run-feedback";
 
 const ACTIVITY_ICONS: Record<ToolActivityState, typeof CheckIcon> = {
@@ -316,6 +317,7 @@ export function ChatConversation({
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [leftOpenId, setLeftOpenId] = useState<string | null>(null);
   const [behind, setBehind] = useState(false);
+  const refusedRef = useRef(false);
   const agentName = agent?.name ?? "the agent";
   const avatar = agent ? (
     <AgentAvatar name={agent.name} seed={agent.slug} />
@@ -338,6 +340,12 @@ export function ChatConversation({
       prepareSendMessagesRequest: ({ messages: current }) => ({
         body: { message: current.at(-1) },
       }),
+      fetch: async (input, init) => {
+        const response = await fetch(input, init);
+        refusedRef.current = response.status >= 400 && response.status < 500;
+        await throwIfFailed(response);
+        return response;
+      },
     }),
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
     onFinish: ({ message, isAbort, isDisconnect, isError }) => {
@@ -389,9 +397,11 @@ export function ChatConversation({
   const canSend = available && !isBusy && !running && pending.length === 0;
   const lastUser = messages.findLast((message) => message.role === "user");
   const lastId = lastMessage?.id;
-  const cutOff = canSend
-    ? cutOffText(lastMessage, leftOpenId !== null && leftOpenId === lastId)
-    : null;
+  const refused = error instanceof RequestError && error.status < 500;
+  const cutOff =
+    canSend && !refused
+      ? cutOffText(lastMessage, leftOpenId !== null && leftOpenId === lastId)
+      : null;
   const canRegenerate = canSend && !cutOff && lastMessage?.role === "assistant";
   const [editing, setEditing] = useState<string | null>(null);
   const empty = messages.length === 0 && !running;
@@ -400,11 +410,17 @@ export function ChatConversation({
     return message.parts.filter((part) => part.type === "file");
   }
 
-  function saveEdit() {
+  async function saveEdit() {
     const text = editing?.trim();
     if (!text || !lastUser) return;
-    sendMessage({ text, files: filesOf(lastUser), messageId: lastUser.id });
     setEditing(null);
+    refusedRef.current = false;
+    await sendMessage({
+      text,
+      files: filesOf(lastUser),
+      messageId: lastUser.id,
+    });
+    if (refusedRef.current) setEditing(text);
   }
 
   function send() {

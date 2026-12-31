@@ -228,8 +228,8 @@ describe("buildSubAgentTools — recursion guards", () => {
   });
 });
 
-describe("buildSubAgentTools — child stats reporting", () => {
-  it("after a child run, onChildStats receives the child's snapshot", async () => {
+describe("buildSubAgentTools — child run reporting", () => {
+  it("after a child run, onChildRun receives its stats and what it did, under the call that started it", async () => {
     vi.mocked(loadSubAgents).mockResolvedValue([
       {
         id: "child-1",
@@ -250,14 +250,16 @@ describe("buildSubAgentTools — child stats reporting", () => {
       warnings: [],
       memorySeen: [],
       memoryWrites: [],
+      subAgents: [{ toolCallId: "inner", output: ["deeper"], subAgents: [] }],
     };
     const generate = vi.fn().mockResolvedValue({ text: "ok" });
     vi.mocked(buildSubAgentRuntime).mockResolvedValue({
       agent: { generate },
       cleanup: async () => {},
+      output: () => ["steps"],
       stats: () => childStats,
     } as unknown as Awaited<ReturnType<typeof buildSubAgentRuntime>>);
-    const onChildStats = vi.fn();
+    const onChildRun = vi.fn();
 
     const toolset = await buildSubAgentTools(
       "parent",
@@ -269,11 +271,15 @@ describe("buildSubAgentTools — child stats reporting", () => {
         memoryDrafts: new Map(),
       },
       buildSubAgentRuntime,
-      onChildStats,
+      onChildRun,
     );
     await execOf(toolset["subagent_child-one"])({ task: "x" }, baseOptions());
 
-    expect(onChildStats).toHaveBeenCalledWith(childStats);
+    expect(onChildRun).toHaveBeenCalledWith(childStats, {
+      toolCallId: "call-1",
+      output: ["steps"],
+      subAgents: childStats.subAgents,
+    });
     expect(generate).toHaveBeenCalledWith(
       expect.objectContaining({ timeout: { totalMs: 30 * 60 * 1000 } }),
     );

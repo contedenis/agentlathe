@@ -3,11 +3,13 @@ import { z } from "zod";
 import { parseBody } from "@/lib/api-helpers";
 import { createApiKey, existingAgentIds, listApiKeys } from "@/lib/api-keys";
 import { requireRole } from "@/lib/auth";
+import { monthlyLimitSchema } from "@/lib/limit-schema";
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(100),
   kind: z.enum(API_KEY_KINDS),
   agentIds: z.array(z.uuid()).max(500).nullable().optional(),
+  monthlyLimitUsd: monthlyLimitSchema,
 });
 
 export async function GET(req: Request) {
@@ -26,7 +28,7 @@ export async function POST(req: Request) {
 
   const parsed = await parseBody(req, createSchema);
   if ("error" in parsed) return parsed.error;
-  const { name, kind } = parsed.data;
+  const { name, kind, monthlyLimitUsd = null } = parsed.data;
   const agentIds = parsed.data.agentIds?.length
     ? [...new Set(parsed.data.agentIds)]
     : null;
@@ -42,7 +44,11 @@ export async function POST(req: Request) {
         { error: "A service key needs at least one agent." },
         { status: 400 },
       );
-  }
+  } else if (monthlyLimitUsd !== null)
+    return Response.json(
+      { error: "What a personal key spends counts for its owner's limit." },
+      { status: 400 },
+    );
   if (agentIds) {
     const found = await existingAgentIds(agentIds);
     if (found.length !== agentIds.length)
@@ -58,6 +64,7 @@ export async function POST(req: Request) {
     ownerUserId: kind === "personal" ? auth.user.id : null,
     createdByUserId: auth.user.id,
     agentIds,
+    monthlyLimitUsd,
   });
   return Response.json(created, { status: 201 });
 }

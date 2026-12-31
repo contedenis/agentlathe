@@ -8,6 +8,7 @@ import { after } from "next/server";
 import { evaluateRun, hasActiveCriteria } from "./evaluations";
 import { createLimiter } from "./limiter";
 import { scheduleCompaction } from "./memory-compaction";
+import { payerOf, recordSpending } from "./spending";
 
 const backgroundLimit = createLimiter(3);
 
@@ -35,7 +36,7 @@ export function scheduleRunEvaluation(
 export function createRecorder(
   options: Omit<RunRecorderOptions, "onTranscriptSaved" | "onMemoryCommitted">,
 ): RunRecorder {
-  return createRunRecorder({
+  const recorder = createRunRecorder({
     ...options,
     onTranscriptSaved: (runId) => {
       if (options.source !== "draft")
@@ -43,4 +44,16 @@ export function createRecorder(
     },
     onMemoryCommitted: scheduleCompaction,
   });
+  const payer = payerOf(options);
+  if (!payer) return recorder;
+  return {
+    ...recorder,
+    record: async (outcome) => {
+      const [runId] = await Promise.all([
+        recorder.record(outcome),
+        recordSpending(payer, options.agent.model, outcome.stats),
+      ]);
+      return runId;
+    },
+  };
 }

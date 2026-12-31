@@ -22,6 +22,7 @@ import { authenticateApiKey, openAIKeyError } from "@/lib/api-keys";
 import { MAX_V1_REQUEST_BYTES } from "@/lib/attachment-policy";
 import { readLabelHeader } from "@/lib/run-context";
 import { createRecorder } from "@/lib/run-recorder";
+import { limitReached } from "@/lib/spending";
 import { prepareV1Attachments } from "@/lib/v1-attachments";
 
 const requestSchema = z.object({
@@ -74,6 +75,19 @@ function interruptedResponse(): Response {
       },
     },
     { status: 503, headers: { "x-should-retry": "false" } },
+  );
+}
+
+function limitResponse(message: string): Response {
+  return Response.json(
+    {
+      error: {
+        message,
+        type: "insufficient_quota",
+        code: "insufficient_quota",
+      },
+    },
+    { status: 429, headers: { "x-should-retry": "false" } },
   );
 }
 
@@ -140,6 +154,8 @@ export async function POST(req: Request) {
         404,
       );
     }
+    const limit = await limitReached(caller);
+    if (limit) return limitResponse(limit);
     const prepared = await prepareV1Attachments(
       body.messages,
       body.messages.some((message) => Array.isArray(message.content))

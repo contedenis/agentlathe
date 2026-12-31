@@ -24,7 +24,7 @@ export async function PATCH(
     );
 
   try {
-    const saved = await saveGroup({ id, name: parsed.data.name, userIds });
+    const saved = await saveGroup({ ...parsed.data, id, userIds });
     if (!saved)
       return Response.json({ error: "Group not found." }, { status: 404 });
     return Response.json(saved);

@@ -4,6 +4,26 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
+### Added
+
+- The page of a run shows what each sub-agent did: its task, its steps, the tools it called with their results, and the ones it was denied, at every level. Only its final answer was kept before, so a call denied or failed inside a sub-agent left no trace. It is stored with the transcript, under the recording setting of the agent that received the call. Runs from before this version do not have it. See [Sub-agents](docs/USAGE.md#sub-agents).
+- Monthly spending limits, in US dollars: one for everyone, one for each member of a group and one per person, on **Users**, and one per service key, on **API keys**. Both pages show what each has spent this month. At the limit, new runs are refused until the next month and those in progress finish. There is no limit until you set one. See [Spending limits](docs/USAGE.md#spending-limits).
+
+### Changed
+
+- Searches in the dashboard and the chat ignore accents, so "maria" finds "María".
+- The members of a group are picked in a table with a search. A long name or email no longer runs out of the dialog.
+- The **Support team** group of `seed:demo` has a spending limit.
+
+### Fixed
+
+- When the server refused a message in the chat, the error was shown as raw JSON, and an edited message was lost.
+- When the server refused to regenerate an answer in the Playground, the previous one disappeared from the screen.
+- A null character in what a tool returned lost the whole transcript of the run.
+- `seed:runs` could leave **Support coordinator** without runs.
+
 ## [0.13.0] - 2026-12-31
 
 ### Added
@@ -364,7 +384,8 @@ What changed in each version of agentlathe, written for the people running an in
 
 First public release: agents defined in Postgres and exposed through an in-app Playground, an OpenAI-compatible `/v1` and one MCP endpoint per agent, with HTTP tools, MCP servers, skills, sub-agents and approval gates. Every call becomes a run you can read and annotate with fix drafts, and `/metrics` covers runs, latency, tokens and cost.
 
-[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/contedenis/agentlathe/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/contedenis/agentlathe/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/contedenis/agentlathe/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/contedenis/agentlathe/compare/v0.10.0...v0.11.0

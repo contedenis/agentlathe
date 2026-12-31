@@ -1,6 +1,7 @@
 "use client";
 
 import { SearchIcon } from "lucide-react";
+import type { KeyboardEventHandler } from "react";
 import { Input } from "@/components/ui/input";
 
 export const LIST_TABLE_CLASS =
@@ -13,10 +14,12 @@ export function SearchInput({
   value,
   onChange,
   placeholder,
+  onKeyDown,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
 }) {
   return (
     <div className="relative w-full max-w-xs">
@@ -25,6 +28,7 @@ export function SearchInput({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
+        onKeyDown={onKeyDown}
         aria-label={placeholder}
         className="pl-8"
       />

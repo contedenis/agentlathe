@@ -4,6 +4,7 @@ import { USER_ROLES, type UserRole } from "@agentlathe/db/constants";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { MonthlyLimit, SpentThisMonth } from "@/components/monthly-limit";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -68,6 +69,8 @@ export function UsersTable({
             <TableHead>User</TableHead>
             <TableHead className="w-44">Role</TableHead>
             <TableHead className="w-28">Active</TableHead>
+            <TableHead className="w-32">Spent this month</TableHead>
+            <TableHead className="w-48">Monthly limit</TableHead>
             <TableHead className="w-32">Joined</TableHead>
           </TableRow>
         </TableHeader>
@@ -75,11 +78,15 @@ export function UsersTable({
           {users.map((user) => {
             const self = user.id === currentUserId;
             const locked = self || busy === user.id;
+            const inheritedUsd = user.groupLimitUsd ?? user.everyoneLimitUsd;
             return (
               <TableRow key={user.id}>
                 <TableCell>
                   <div className="flex items-center gap-2">
-                    <span className="font-medium">
+                    <span
+                      title={user.name}
+                      className="max-w-72 truncate font-medium"
+                    >
                       {user.name || user.email}
                     </span>
                     {self && <Badge variant="secondary">you</Badge>}
@@ -87,7 +94,10 @@ export function UsersTable({
                       <Badge variant="outline">awaiting approval</Badge>
                     )}
                   </div>
-                  <p className="text-[12px] text-muted-foreground">
+                  <p
+                    title={user.email}
+                    className="max-w-72 truncate text-[12px] text-muted-foreground"
+                  >
                     {user.email}
                   </p>
                 </TableCell>
@@ -125,6 +135,31 @@ export function UsersTable({
                     aria-label={`${user.email} can sign in`}
                     onCheckedChange={(active) =>
                       save(user.id, { disabled: !active })
+                    }
+                  />
+                </TableCell>
+                <TableCell>
+                  <SpentThisMonth
+                    spentUsd={user.spentUsd}
+                    unpricedRuns={user.unpricedRuns}
+                    limitUsd={user.monthlyLimitUsd ?? inheritedUsd}
+                  />
+                </TableCell>
+                <TableCell>
+                  <MonthlyLimit
+                    endpoint={`/api/users/${user.id}`}
+                    label={`Monthly limit of ${user.email}`}
+                    limitUsd={user.monthlyLimitUsd}
+                    inherited={
+                      inheritedUsd === null
+                        ? undefined
+                        : {
+                            limitUsd: inheritedUsd,
+                            from:
+                              user.limitGroupName === null
+                                ? "Everyone's limit"
+                                : `From ${user.limitGroupName}`,
+                          }
                     }
                   />
                 </TableCell>

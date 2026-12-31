@@ -35,6 +35,7 @@ import {
 } from "@/lib/chats";
 import { chatAgentIdsFor } from "@/lib/queries-groups";
 import { createRecorder } from "@/lib/run-recorder";
+import { limitReached } from "@/lib/spending";
 
 const bodySchema = z.object({ message: z.unknown() });
 
@@ -99,6 +100,9 @@ export async function POST(
       { error: "Approve or deny what the agent asked for first." },
       { status: 409 },
     );
+  const limit =
+    sent.role === "user" ? await limitReached({ userId: user.id }) : null;
+  if (limit) return Response.json({ error: limit }, { status: 429 });
   const earlier = resending ? history.slice(0, index) : history;
 
   if (isChatRunning(chat.id))

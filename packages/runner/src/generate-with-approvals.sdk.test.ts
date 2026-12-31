@@ -169,6 +169,7 @@ describe("generateWithApprovals against the real SDK", () => {
       warnings: [],
       memorySeen: [],
       memoryWrites: [],
+      subAgents: [],
     };
     vi.mocked(buildTools).mockImplementation(
       async (
@@ -176,14 +177,18 @@ describe("generateWithApprovals against the real SDK", () => {
         _contextLimit,
         _ctx,
         _buildSubAgentRuntime,
-        onChildStats,
+        onChildRun,
       ) => ({
         tools: {
           delegate: tool({
             description: "a sub-agent",
             inputSchema: z.object({ task: z.string() }),
-            execute: async () => {
-              onChildStats?.(childStats);
+            execute: async (_input, { toolCallId }) => {
+              onChildRun?.(childStats, {
+                toolCallId,
+                output: [],
+                subAgents: [],
+              });
               return "child answered";
             },
           }),

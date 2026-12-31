@@ -1,3 +1,4 @@
+import type { SubAgentRun } from "@agentlathe/db/constants";
 import { isToolUIPart, type UIMessage } from "@agentlathe/runner/chat-ui";
 import { MessageSquarePlusIcon } from "lucide-react";
 import { ConversationEmptyState } from "@/components/ai-elements/conversation";
@@ -56,12 +57,17 @@ export function AnnotateButton({
 function ToolCallPart({
   part,
   messageId,
+  subAgents,
   registerRef,
   highlightedKey,
   onAnnotate,
   draftsByAnchor,
   onEditDraft,
-}: { part: MessagePart; messageId: string } & AnnotateHooks) {
+}: {
+  part: MessagePart;
+  messageId: string;
+  subAgents?: SubAgentRun[];
+} & AnnotateHooks) {
   if (!isToolUIPart(part)) return null;
 
   const toolName = toolNameOf(part);
@@ -78,7 +84,7 @@ function ToolCallPart({
       data-highlighted={highlightedKey === key || undefined}
       className="rounded-lg transition-shadow data-highlighted:ring-2 data-highlighted:ring-primary"
     >
-      <ToolCallDisplay part={part} />
+      <ToolCallDisplay part={part} subAgents={subAgents} />
       {(drafts.length > 0 || onAnnotate) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-2">
           {onEditDraft &&
@@ -105,12 +111,16 @@ function ToolCallPart({
 
 export function TranscriptHistory({
   messages,
+  subAgents,
   registerRef,
   highlightedKey,
   onAnnotate,
   draftsByAnchor,
   onEditDraft,
-}: { messages: UIMessage[] } & AnnotateHooks) {
+}: {
+  messages: UIMessage[];
+  subAgents?: SubAgentRun[];
+} & AnnotateHooks) {
   return (
     <div className="flex flex-col gap-5">
       {messages.length === 0 && (
@@ -168,6 +178,7 @@ export function TranscriptHistory({
                       key={part.toolCallId}
                       part={part}
                       messageId={stableId}
+                      subAgents={subAgents}
                       registerRef={registerRef}
                       highlightedKey={highlightedKey}
                       onAnnotate={onAnnotate}

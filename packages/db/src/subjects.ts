@@ -13,6 +13,7 @@ import {
   fixDrafts,
   memoryPartitions,
   memoryStores,
+  monthlySpending,
   runAttachments,
   runFeedback,
   runTranscripts,
@@ -187,6 +188,9 @@ export async function forgetSubject(
             .where(sql`${apiKeys.ownerUserId}::text = ${subjectId}`),
         ),
       );
+    await tx
+      .delete(monthlySpending)
+      .where(sql`${monthlySpending.userId}::text = ${subjectId}`);
     await tx
       .update(runFeedback)
       .set({ reviewedByUserId: null })
