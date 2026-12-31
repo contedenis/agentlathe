@@ -7,6 +7,7 @@ import {
   type UIMessage,
 } from "@agentlathe/runner";
 import { z } from "zod";
+import { RESTARTED, RESTARTING } from "@/lib/active-runs";
 import { dropEmptyMessages, isUuid, parseBody } from "@/lib/api-helpers";
 import {
   attachmentsBelongToChat,
@@ -16,10 +17,12 @@ import { requireRole } from "@/lib/auth";
 import {
   applyApprovalAnswers,
   isPaused,
+  markInterrupted,
   messagesToStore,
   userMessageFromClient,
+  withInterruptionNotes,
 } from "@/lib/chat-activity";
-import { finishChatRun, startChatRun } from "@/lib/chat-runs";
+import { finishChatRun, isChatRunning, startChatRun } from "@/lib/chat-runs";
 import { chatToolDescriber } from "@/lib/chat-tools";
 import {
   DEFAULT_CHAT_TITLE,
@@ -98,15 +101,16 @@ export async function POST(
     );
   const earlier = resending ? history.slice(0, index) : history;
 
-  const controller = startChatRun(chat.id);
-  if (!controller)
+  if (isChatRunning(chat.id))
     return Response.json(
       { error: "The agent is still answering in this chat." },
       { status: 409 },
     );
+  const run = startChatRun(chat.id);
+  if (!run) return Response.json({ error: RESTARTING }, { status: 503 });
   const release = () => {
     clearTimeout(deadline);
-    finishChatRun(chat.id, controller);
+    finishChatRun(chat.id, run);
   };
   const deadline = setTimeout(release, runTimeout().totalMs + 60_000);
   deadline.unref?.();
@@ -119,6 +123,9 @@ export async function POST(
         const title = titleFrom(message);
         if (title) await setTitleIfDefault(chat.id, title);
       }
+    } else {
+      // Before the approved tools run: a restart must not leave the approval open to be given twice.
+      await saveChatMessages(chat.id, [message]);
     }
 
     const recorder = createRecorder({
@@ -127,11 +134,14 @@ export async function POST(
       threadId: chat.id,
       subjectId: user.id,
       userId: user.id,
+      signal: run.signal,
     });
     let runId: string | null = null;
+    let interrupted = false;
+    const conversation = placeMessage(withInterruptionNotes(earlier), message);
 
-    return await streamAgentForUI(agent, placeMessage(earlier, message), {
-      abortSignal: controller.signal,
+    return await streamAgentForUI(agent, conversation, {
+      abortSignal: run.signal,
       keepRunningAfterDisconnect: true,
       prepareMessages: async (messages) =>
         resolveChatAttachments(
@@ -143,17 +153,26 @@ export async function POST(
       toolActivity: describe,
       showReasoning: agent.showReasoning,
       onRunEnd: async (outcome) => {
+        interrupted = Boolean(outcome.error) && run.signal.aborted;
         runId = await recorder.record(outcome);
         return runId;
       },
       onTranscript: async (input, output) => {
         try {
           await recorder.attachTranscript(input, output);
+          const stored = messagesToStore(output, describe, {
+            reasoning: agent.showReasoning,
+          });
           await saveChatMessages(
             chat.id,
-            messagesToStore(output, describe, {
-              reasoning: agent.showReasoning,
-            }),
+            interrupted
+              ? markInterrupted(
+                  stored,
+                  run.signal.reason.message === RESTARTED
+                    ? "restart"
+                    : "person",
+                )
+              : stored,
             runId,
           );
         } finally {
@@ -162,6 +181,8 @@ export async function POST(
       },
     });
   } catch (err) {
+    if (message.role === "assistant")
+      await saveChatMessages(chat.id, [history[index]]).catch(console.error);
     release();
     console.error(err);
     return Response.json(

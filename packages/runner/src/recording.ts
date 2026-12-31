@@ -1,4 +1,5 @@
 import {
+  type AgentRunCallStatus,
   type AgentRunSource,
   getSettings,
   isTrackingEnabled,
@@ -13,7 +14,9 @@ import {
   getToolOrDynamicToolName,
   isDynamicToolUIPart,
   isToolUIPart,
+  type ModelMessage,
   type ToolLoopAgentSettings,
+  type ToolResultPart,
   type ToolSet,
   type UIMessage,
 } from "ai";
@@ -24,13 +27,14 @@ import {
   type MemoryPartitionRef,
 } from "./memory";
 import type { ToolKind } from "./tools";
+import { isUnfinishedTool, UNFINISHED_TOOL } from "./unfinished-tools";
 import { resolveAgentVersion } from "./versions";
 
 export type AgentRunCallRecord = {
   kind: ToolKind;
   name: string;
   durationMs?: number | null;
-  status?: "ok" | "error" | "denied";
+  status?: AgentRunCallStatus;
 };
 
 export type AgentRunStats = {
@@ -114,9 +118,12 @@ export function describeCall(
   };
 }
 
-type ToolExecutionEndEvent = {
-  toolCall: { toolName: string; input: unknown };
-  toolOutput: { type: string };
+type ToolExecutionStartEvent = {
+  toolCall: { toolCallId: string; toolName: string; input: unknown };
+};
+
+type ToolExecutionEndEvent = ToolExecutionStartEvent & {
+  toolOutput: { type: string; output?: unknown; error?: unknown };
   toolExecutionMs: number;
 };
 
@@ -136,7 +143,46 @@ type StepEndEvent = {
     output?: { type?: string };
     toolCall?: { toolCallId: string; toolName: string; input?: unknown };
   }>;
+  response?: { messages: ModelMessage[] };
 };
+
+type OpenCall = {
+  toolName: string;
+  input: unknown;
+  output?: ToolResultPart["output"];
+};
+
+function modelOutput({
+  type,
+  output,
+  error,
+}: ToolExecutionEndEvent["toolOutput"]): ToolResultPart["output"] {
+  if (type === "tool-error")
+    return { type: "error-text", value: String(error) };
+  if (typeof output === "string") return { type: "text", value: output };
+  return {
+    type: "json",
+    value: (output ?? null) as Extract<
+      ToolResultPart["output"],
+      { type: "json" }
+    >["value"],
+  };
+}
+
+function resultsOf(calls: [string, OpenCall][]): ModelMessage[] {
+  if (calls.length === 0) return [];
+  return [
+    {
+      role: "tool",
+      content: calls.map(([toolCallId, { toolName, output }]) => ({
+        type: "tool-result",
+        toolCallId,
+        toolName,
+        output: output ?? { type: "error-text", value: UNFINISHED_TOOL },
+      })),
+    },
+  ];
+}
 
 type ReportedUsage = {
   cost?: unknown;
@@ -156,6 +202,9 @@ function reportedCostUsd(raw: unknown): number | null {
 export function createRunStatsCollector(toolKinds: Map<string, ToolKind>) {
   const stats = emptyRunStats();
   const deniedCallIds = new Set<string>();
+  const stepMessages: ModelMessage[][] = [];
+  const requestedCallIds = new Set<string>();
+  const openCalls = new Map<string, OpenCall>();
 
   const recordDenied = (callId: string, toolName: string, input: unknown) => {
     if (deniedCallIds.has(callId)) return;
@@ -166,17 +215,42 @@ export function createRunStatsCollector(toolKinds: Map<string, ToolKind>) {
     });
   };
 
+  const onToolExecutionStart = ({ toolCall }: ToolExecutionStartEvent) => {
+    openCalls.set(toolCall.toolCallId, {
+      toolName: toolCall.toolName,
+      input: toolCall.input,
+    });
+  };
+
   const onToolExecutionEnd = (event: ToolExecutionEndEvent) => {
+    const open = openCalls.get(event.toolCall.toolCallId);
+    if (open) open.output = modelOutput(event.toolOutput);
     stats.toolCalls += 1;
     stats.calls.push({
       ...describeCall(event.toolCall.toolName, event.toolCall.input, toolKinds),
       durationMs: event.toolExecutionMs,
-      status: event.toolOutput.type === "tool-error" ? "error" : "ok",
+      status:
+        event.toolOutput.type !== "tool-error"
+          ? "ok"
+          : isUnfinishedTool(event.toolOutput.error)
+            ? "interrupted"
+            : "error",
     });
   };
 
   const onStepEnd = (step: StepEndEvent) => {
     stats.steps += 1;
+    for (const part of step.content)
+      if (part.type === "tool-call" && part.toolCallId)
+        requestedCallIds.add(part.toolCallId);
+    const inStep = new Set(step.content.map((part) => part.toolCallId));
+    // A call approved in an earlier round runs before the step and is not part of it.
+    const approvedEarlier = [...openCalls].filter(([id]) => !inStep.has(id));
+    stepMessages.push([
+      ...resultsOf(approvedEarlier),
+      ...(step.response?.messages ?? []),
+    ]);
+    openCalls.clear();
     if (step.usage.inputTokens !== undefined)
       stats.inputTokens = (stats.inputTokens ?? 0) + step.usage.inputTokens;
     const cached = step.usage.inputTokenDetails?.cacheReadTokens;
@@ -215,18 +289,53 @@ export function createRunStatsCollector(toolKinds: Map<string, ToolKind>) {
   };
 
   return {
-    callbacks: { onToolExecutionEnd, onStepEnd } as Pick<
+    callbacks: {
+      onToolExecutionStart,
+      onToolExecutionEnd,
+      onStepEnd,
+    } as Pick<
       ToolLoopAgentSettings<never, ToolSet>,
-      "onToolExecutionEnd" | "onStepEnd"
+      "onToolExecutionStart" | "onToolExecutionEnd" | "onStepEnd"
     >,
-    snapshot: (): AgentRunStats => ({
-      ...stats,
-      calls: [...stats.calls],
-      mcpFailures: [...stats.mcpFailures],
-      warnings: [...stats.warnings],
-      memorySeen: [...stats.memorySeen],
-      memoryWrites: [...stats.memoryWrites],
-    }),
+    snapshot: (): AgentRunStats => {
+      const running = [...openCalls.values()].filter((call) => !call.output);
+      return {
+        ...stats,
+        toolCalls: stats.toolCalls + running.length,
+        calls: [
+          ...stats.calls,
+          ...running.map(({ toolName, input }) => ({
+            ...describeCall(toolName, input, toolKinds),
+            status: "interrupted" as const,
+          })),
+        ],
+        mcpFailures: [...stats.mcpFailures],
+        warnings: [...stats.warnings],
+        memorySeen: [...stats.memorySeen],
+        memoryWrites: [...stats.memoryWrites],
+      };
+    },
+    output: (fromStep = 0): ModelMessage[] => {
+      const open = [...openCalls];
+      const requested = open.filter(([id]) => !requestedCallIds.has(id));
+      return [
+        ...stepMessages.slice(fromStep).flat(),
+        ...(requested.length > 0
+          ? [
+              {
+                role: "assistant" as const,
+                content: requested.map(([toolCallId, { toolName, input }]) => ({
+                  type: "tool-call" as const,
+                  toolCallId,
+                  toolName,
+                  input,
+                })),
+              },
+            ]
+          : []),
+        ...resultsOf(open),
+      ];
+    },
   };
 }
 
@@ -276,6 +385,7 @@ export type RunRecorderOptions = {
   userId?: string | null;
   apiKeyId?: string | null;
   replayOfRunId?: string | null;
+  signal?: AbortSignal;
   onTranscriptSaved?: (runId: string) => void;
   onMemoryCommitted?: (partitions: MemoryPartitionRef[]) => void;
 };
@@ -290,11 +400,13 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
     userId = null,
     apiKeyId = null,
     replayOfRunId = null,
+    signal,
     onTranscriptSaved,
     onMemoryCommitted,
   } = run;
   const startedAt = Date.now();
   let recorded: string | null = null;
+  let interrupted = false;
   const version = getSettings()
     .then((appSettings) =>
       isTrackingEnabled(source, appSettings)
@@ -309,6 +421,8 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
   return {
     record: async ({ stats, durationMs, error }) => {
       const elapsedMs = durationMs ?? Date.now() - startedAt;
+      interrupted = Boolean(error) && signal?.aborted === true;
+      const cause = interrupted ? signal?.reason : error;
       const { memoryWrites = [], ...runStats } = stats ?? {};
       recorded = await recordAgentRun({
         agentId: agent.id,
@@ -323,11 +437,11 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
         model: agent.model,
         durationMs: elapsedMs,
         ...runStats,
-        status: error ? "error" : "ok",
-        error: error
-          ? error instanceof Error
-            ? error.message
-            : String(error)
+        status: interrupted ? "interrupted" : error ? "error" : "ok",
+        error: cause
+          ? cause instanceof Error
+            ? cause.message
+            : String(cause)
           : null,
       });
       if (memoryWrites.length > 0 && source !== "draft") {
@@ -352,6 +466,7 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
       const runId = recorded;
       if (!(await saveRunTranscript(runId, input, output))) return;
       await saveRunAttachments(runId, attachments);
+      if (interrupted) return;
       try {
         onTranscriptSaved?.(runId);
       } catch (err) {

@@ -1,6 +1,10 @@
 "use client";
 
-import { isToolUIPart, type UIMessage } from "@agentlathe/runner/chat-ui";
+import {
+  closeUnfinishedCall,
+  isToolUIPart,
+  type UIMessage,
+} from "@agentlathe/runner/chat-ui";
 import { useState } from "react";
 import {
   deepParseJsonStrings,
@@ -87,7 +91,22 @@ function KnowledgeSearchOutput({
   );
 }
 
-export function ToolCallDisplay({ part }: { part: MessagePart }) {
+function isUnderWay(part: MessagePart): boolean {
+  return (
+    isToolUIPart(part) &&
+    (part.state === "input-streaming" || part.state === "input-available")
+  );
+}
+
+export function ToolCallDisplay({
+  part: received,
+  running = false,
+}: {
+  part: MessagePart;
+  running?: boolean;
+}) {
+  const part =
+    !running && isUnderWay(received) ? closeUnfinishedCall(received) : received;
   // Frozen at mount: the Collapsible is uncontrolled, and Base UI warns if its
   // default changes when the part transitions (approval-requested → responded).
   const [defaultOpen] = useState(() => needsAttention(part));

@@ -7,6 +7,7 @@ import {
   type UIMessage,
 } from "@agentlathe/runner";
 import { z } from "zod";
+import { PLAYGROUND_LEFT, RESTARTING, startRun } from "@/lib/active-runs";
 import { applyDraft, DRAFT_CONFLICT, getDraftState } from "@/lib/agent-drafts";
 import { dropEmptyMessages, isUuid, parseBody } from "@/lib/api-helpers";
 import { blobShaFrom } from "@/lib/attachment-policy";
@@ -71,25 +72,30 @@ export async function POST(
 
   // No thread row to look up: the id only groups runs and the client hands it back.
   const threadId = parsed.data.threadId ?? crypto.randomUUID();
+  const active = startRun({ signal: req.signal, reason: PLAYGROUND_LEFT });
+  if (!active) return Response.json({ error: RESTARTING }, { status: 503 });
   const recorder = createRecorder({
     agent,
     source: draft ? "draft" : "dashboard",
     threadId,
     subjectId: parsed.data.subjectId || null,
     userId: user?.id ?? null,
+    signal: active.signal,
   });
 
   try {
     const response = await streamAgentForUI(agent, messages, {
       onTranscript: (input, output) =>
-        recorder.attachTranscript(
-          input,
-          output,
-          fileParts(input).flatMap((part) => {
-            const sha256 = blobShaFrom(part.url);
-            return sha256 ? [{ sha256 }] : [];
-          }),
-        ),
+        recorder
+          .attachTranscript(
+            input,
+            output,
+            fileParts(input).flatMap((part) => {
+              const sha256 = blobShaFrom(part.url);
+              return sha256 ? [{ sha256 }] : [];
+            }),
+          )
+          .finally(active.finish),
       prepareMessages: async (messages) =>
         attachedShas.length === 0
           ? messages
@@ -97,7 +103,7 @@ export async function POST(
               messages,
               await getInputModalities(agent.model),
             ),
-      abortSignal: req.signal,
+      abortSignal: active.signal,
       onRunEnd: (outcome) => recorder.record(outcome),
       run: {
         subjectId: parsed.data.subjectId || null,
@@ -109,6 +115,7 @@ export async function POST(
     headers.set("x-thread-id", threadId);
     return new Response(response.body, { status: response.status, headers });
   } catch (err) {
+    active.finish();
     console.error(err);
     return Response.json(
       { error: "The server had an error while processing your request." },

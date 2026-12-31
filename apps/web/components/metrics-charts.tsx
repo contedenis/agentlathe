@@ -195,7 +195,7 @@ export function LatencyChart({ data }: { data: LatencyPoint[] }) {
           minTickGap={28}
           tickFormatter={shortDay}
         />
-        <YAxis {...AXIS} width={44} tickFormatter={seconds} />
+        <YAxis {...AXIS} width={52} tickFormatter={seconds} />
         <ChartTooltip
           content={
             <ChartTooltipContent

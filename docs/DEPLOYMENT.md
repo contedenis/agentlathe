@@ -85,6 +85,8 @@ The [`Dockerfile`](../Dockerfile) builds one image, its `runner` target: the Nex
 
 **Runs are stopped after 30 minutes.** `RUN_TIMEOUT_SECONDS` is how long a run may take before it is stopped and recorded as failed, 1800 by default; raise it for agents that legitimately run longer. Compose reads it from `.env`.
 
+**A run also fails when its model goes silent.** `MODEL_SILENCE_SECONDS` is how long a model may send nothing while it answers, 300 by default, and twice that for the calls that are not streamed (schedules, MCP, sub-agents and `/v1` without `stream`), whose answer arrives all at once. The time a tool takes does not count. Raise it for a slow local model that takes longer to start. Compose reads it from `.env`.
+
 **An endpoint that reports no context sizes needs `CONTEXT_LIMIT_FALLBACK`.** It is the context size, in tokens, assumed for a model whose size is not known (Ollama, LiteLLM, vLLM), 128,000 by default. Set it to your smallest such model's context, or long conversations on it end in a provider error, or lose their beginning without one, instead of being trimmed. **Ollama does the second**: it loads a model with a context of its own choosing, 4,096 tokens in our check, and drops what does not fit without saying so. Start it with `OLLAMA_CONTEXT_LENGTH` and give `CONTEXT_LIMIT_FALLBACK` the same value. Compose reads it from `.env`.
 
 ## Model provider
@@ -114,7 +116,7 @@ Checked with real models: OpenRouter, LM Studio and Ollama, images and embedding
 
 Set `DASHBOARD_ENABLED=false` on a deployment to serve only the chat (with sign-in, `/v1` and MCP): every dashboard page and its API answer 404, and `/` goes to `/chat`. Run it next to a normal deployment against the same database, for example the chat on the internet and the dashboard on a private network. Turn the scheduler off on one of them with `SCHEDULER_ENABLED=false` if you want it to run in one place.
 
-The chat keeps a turn running after the person closes the page, in the process that started it. With several replicas, sticky sessions keep **Stop** working and one turn at a time per chat; and a restart drops the turns in flight without recording them, as it does any request.
+The chat keeps a turn running after the person closes the page, in the process that started it. With several replicas, sticky sessions keep **Stop** working and one turn at a time per chat. A restart waits for the turns in flight and cuts the ones that do not end in time: see [Give it time to stop](#the-scheduler).
 
 ## Sign-in
 
@@ -154,8 +156,8 @@ Every app process runs a scheduler loop alongside the server: every 30 seconds i
 
 - **It needs a long-lived process.** Schedules only fire while an app process is up. A schedule that came due while none was running is skipped, not caught up.
 - **Several replicas are fine.** Due schedules are claimed in Postgres, so two processes never start the same occurrence. To keep the scheduler out of some replicas — a web-only replica, a staging copy pointed at production data — set `SCHEDULER_ENABLED=false` on them. The Schedules page warns when no process has ticked in the last 90 seconds.
-- **Give it time to stop.** On `SIGTERM` the app stops claiming, waits up to 20 seconds for scheduled runs in progress, those started with **Run now** included, then aborts the rest and marks them interrupted. The runner image sets `NEXT_MANUAL_SIG_HANDLE=true` so that Next.js does not exit before that, and the compose stack sets `stop_grace_period: 30s` (Docker's default is 10 seconds before `SIGKILL`). Under another orchestrator, allow at least 30 seconds. While it drains, the app still serves HTTP, and requests in flight when it exits are cut.
-- **Without Docker,** run `next start` or the standalone `server.js` with `NEXT_MANUAL_SIG_HANDLE=true` in the environment (not in a `.env` file, which is read too late) to get the same drain. Without it, Next.js exits at once and runs in progress end up marked interrupted three minutes later.
+- **Give it time to stop.** On `SIGTERM` the app takes no new runs (`/v1`, MCP, the chat and the Playground answer 503), waits up to 20 seconds for the ones in progress, whatever started them, then cuts the rest and records them as interrupted. A `/v1` or MCP client whose run is cut gets an error. The runner image sets `NEXT_MANUAL_SIG_HANDLE=true` so that Next.js does not exit before that, and the compose stack sets `stop_grace_period: 30s` (Docker's default is 10 seconds before `SIGKILL`). Under another orchestrator, allow at least 30 seconds. While it drains, the app still serves everything else, and requests in flight when it exits are cut.
+- **Without Docker,** run `next start` or the standalone `server.js` with `NEXT_MANUAL_SIG_HANDLE=true` in the environment (not in a `.env` file, which is read too late) to get the same drain. Without it, Next.js exits at once: scheduled runs in progress end up marked interrupted three minutes later, and the others leave no run.
 
 In development `pnpm dev` runs the scheduler too, against whatever database `apps/web/.env.local` points at; set `SCHEDULER_ENABLED=false` there to keep it quiet. Editing the scheduler's code needs a restart of the dev server: hot reload does not restart the loop. The browser E2E suite starts its server with the scheduler off.
 

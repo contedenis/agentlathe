@@ -169,7 +169,9 @@ describe("scheduler tick against Postgres and a scripted provider (requires Dock
     await dbModule.db.delete(dbModule.mcpServers);
     providerCalls = [];
     handleCompletion = completion("Digest ready.");
-    (globalThis as { __agentlatheRuns?: unknown }).__agentlatheRuns = undefined;
+    (
+      globalThis as { __agentlatheActiveRuns?: unknown }
+    ).__agentlatheActiveRuns = undefined;
   });
 
   it("runs a due schedule once: a scheduled run with its transcript, and the next occurrence ahead", async () => {
@@ -354,10 +356,53 @@ describe("scheduler tick against Postgres and a scripted provider (requires Dock
     });
   });
 
-  it("pauses the schedule after five consecutive failures, with the reason", async () => {
+  it("does not pause on five failures within a day, which can be a single outage", async () => {
+    handleCompletion = rejected;
+    const agent = await makeAgent("outage agent");
+    const failingSince = new Date(Date.now() - 5 * 60 * 60 * 1000);
+    const schedule = await makeSchedule(agent.id, {
+      consecutiveFailures: 4,
+      failingSince,
+    });
+
+    await runTick();
+
+    expect(await reload(schedule.id)).toMatchObject({
+      consecutiveFailures: 5,
+      failingSince,
+      isActive: true,
+      pausedReason: null,
+    });
+  });
+
+  it("dates a streak of failures from its first one, and forgets it on a success", async () => {
+    handleCompletion = rejected;
+    const agent = await makeAgent("recovering agent");
+    const schedule = await makeSchedule(agent.id);
+    const { eq, sql } = drizzleOrm;
+
+    await runTick();
+    expect((await reload(schedule.id)).failingSince).toBeInstanceOf(Date);
+
+    handleCompletion = completion("Digest ready.");
+    await dbModule.db
+      .update(dbModule.schedules)
+      .set({ nextRunAt: sql`now() - interval '1 second'` })
+      .where(eq(dbModule.schedules.id, schedule.id));
+    await runTick();
+    expect(await reload(schedule.id)).toMatchObject({
+      consecutiveFailures: 0,
+      failingSince: null,
+    });
+  });
+
+  it("pauses the schedule after five consecutive failures over a day, with the reason", async () => {
     handleCompletion = rejected;
     const agent = await makeAgent("failing agent");
-    const schedule = await makeSchedule(agent.id, { consecutiveFailures: 4 });
+    const schedule = await makeSchedule(agent.id, {
+      consecutiveFailures: 4,
+      failingSince: new Date(Date.now() - 25 * 60 * 60 * 1000),
+    });
 
     await runTick();
 
@@ -368,8 +413,27 @@ describe("scheduler tick against Postgres and a scripted provider (requires Dock
     expect(await reload(schedule.id)).toMatchObject({
       consecutiveFailures: 5,
       isActive: false,
+      nextRunAt: null,
       pausedReason: "Paused after 5 consecutive failures.",
     });
+  });
+
+  it("has no next run once a blocked occurrence pauses it, and keeps it until then", async () => {
+    const agent = await makeAgent("blocked for days", false);
+    const paused = await makeSchedule(agent.id, {
+      consecutiveFailures: 4,
+      failingSince: new Date(Date.now() - 25 * 60 * 60 * 1000),
+    });
+    const active = await makeSchedule(agent.id);
+
+    await runTick();
+
+    expect(await reload(paused.id)).toMatchObject({
+      isActive: false,
+      nextRunAt: null,
+    });
+    const { nextRunAt } = await reload(active.id);
+    expect(nextRunAt?.getTime()).toBeGreaterThan(Date.now());
   });
 
   it("a run aborted by a shutdown ends interrupted and does not count as a failure", async () => {
@@ -385,6 +449,15 @@ describe("scheduler tick against Postgres and a scripted provider (requires Dock
     const [occurrence] = await occurrencesOf(schedule.id);
     expect(occurrence.status).toBe("interrupted");
     expect((await reload(schedule.id)).consecutiveFailures).toBe(1);
+    const { eq } = drizzleOrm;
+    const [run] = await dbModule.db
+      .select()
+      .from(dbModule.agentRuns)
+      .where(eq(dbModule.agentRuns.id, occurrence.runId as string));
+    expect(run).toMatchObject({
+      status: "interrupted",
+      error: "agentlathe was restarted while the run was in progress.",
+    });
   });
 
   it("a shutdown waits for a Run now that finishes in time", async () => {

@@ -252,7 +252,7 @@ describe("generateWithApprovals — the approval loop", () => {
     const { stats } = await generateWithApprovals(agent, "hola", { onStats });
 
     expect(onStats).toHaveBeenCalledTimes(1);
-    expect(onStats).toHaveBeenCalledWith(stats);
+    expect(onStats).toHaveBeenCalledWith(stats, []);
   });
 
   it("onStats still reports the consumption when the run throws (the only way a failed run gets recorded)", async () => {
@@ -272,6 +272,7 @@ describe("generateWithApprovals — the approval loop", () => {
     expect(onStats).toHaveBeenCalledTimes(1);
     expect(onStats).toHaveBeenCalledWith(
       expect.objectContaining({ approvalsGranted: 2 }),
+      expect.any(Array),
     );
   });
 

@@ -1,3 +1,4 @@
+import { UNFINISHED_TOOL } from "@agentlathe/runner/chat-ui";
 import { describe, expect, it } from "vitest";
 import { recordedKeys, recordedTurn } from "./run-replay";
 
@@ -127,7 +128,7 @@ describe("recordedTurn", () => {
     ]);
   });
 
-  it("does not repeat an error of a call that never ran", () => {
+  it("does not repeat an error of a call that never ran or was cut with its run", () => {
     const failed = (toolCallId: string, value: string) => [
       {
         role: "assistant",
@@ -160,6 +161,7 @@ describe("recordedTurn", () => {
         ),
         ...failed("c2", "Invalid input for tool order: id is required"),
         ...failed("c3", "Error: HTTP 500"),
+        ...failed("c4", `Error: ${UNFINISHED_TOOL}`),
       ],
     );
 

@@ -1,0 +1,12 @@
+# Scheduler
+
+The mechanism is in [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md#scheduler). What you must not break:
+
+- **Due occurrences are claimed in Postgres, never in the process.** `SELECT … FOR UPDATE SKIP LOCKED` plus `UNIQUE (schedule_id, nominal_at)` with `ON CONFLICT DO NOTHING` is what lets several replicas run the loop; an in-memory lock or a "leader" flag would quietly run every schedule once per replica. Due and missed are judged against Postgres's `now()`, not the process clock.
+- **Inside a transaction, statements run one after another.** A transaction holds one connection and `pg` deprecates concurrent queries on it, so `Promise.all` over `tx` queries is the exception to "independent awaits → `Promise.all`". Batch into one statement where you can (the claim inserts every occurrence at once).
+- **No retries, no catch-up.** A missed occurrence is skipped, an overlapping one is skipped, a failed one waits for the next; 5 or more failed or blocked in a row, the first at least 24 hours ago (`failing_since`), pause the schedule. Interrupted and skipped ones never count as failures.
+- **Scheduled runs go through the same single writer.** `createRecorder({ source: "schedule", scheduleId })` and `generateWithApprovals` with `buildScheduledToolApproval`; the engine never writes `agent_runs` itself.
+- **The loop starts only from `apps/web/instrumentation.ts`**, which must keep nothing but the `NEXT_RUNTIME === "nodejs"` guard and a dynamic import: Turbopack compiles it for Edge too. `register()` runs once per process and hot reload does not rerun it — restart `next dev` after changing scheduler code.
+- **With `NEXT_MANUAL_SIG_HANDLE` set (the runner image sets it), `startScheduler` owns `SIGTERM`/`SIGINT` and must always exit**, even with the loop disabled — Next.js installs no handler of its own, and a process that ignores `SIGTERM` waits for `SIGKILL`.
+- **Every scheduled run starts through `start` (`engine.ts`), the loop's and Run now's alike.** It registers the run with `startRun` (`apps/web/lib/active-runs.ts`), like every other transport, and `stopRuns` drains that registry on shutdown. A `dispatch` called with a signal of its own is cut by `process.exit` without being marked interrupted.
+- **Next occurrences come only from `apps/web/lib/scheduler/calendar.ts`.** Presets, not cron; `temporal-polyfill` resolves wall-clock times in the schedule's zone. Do not swap in a cron library: the ones measured skipped days at DST changes, and none expresses "day N or the month's last day".

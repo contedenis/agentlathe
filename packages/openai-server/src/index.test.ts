@@ -527,7 +527,7 @@ describe("toOpenAIChatCompletionStream", () => {
     expect(lastResult).toEqual({ errored: false, error: undefined });
   });
 
-  it("consumer cancel → onDone runs exactly once with errored: false and fires onCancel (aborting the run)", async () => {
+  it("consumer cancel → onDone runs exactly once with an error, since the answer was cut, and fires onCancel (aborting the run)", async () => {
     const parts: TextStreamPart<ToolSet>[] = [
       { type: "text-delta", id: "t1", text: "a" },
       { type: "text-delta", id: "t1", text: "b" },
@@ -562,7 +562,22 @@ describe("toOpenAIChatCompletionStream", () => {
 
     expect(cancelCalls).toBe(1);
     expect(doneCalls).toBe(1);
-    expect(lastResult).toEqual({ errored: false });
+    expect(lastResult).toMatchObject({ errored: true });
+  });
+
+  it("abort part → error frame saying so, and no clean [DONE] close", async () => {
+    const res = toOpenAIChatCompletionStream(
+      toStream([
+        { type: "text-delta", id: "t1", text: "half an" },
+        { type: "abort", reason: "Error: restarted" },
+      ]),
+      "m",
+      { id: "x", created: 0 },
+    );
+    const body = await res.text();
+
+    expect(body).toContain("The run was interrupted before it finished.");
+    expect(body).not.toContain("[DONE]");
   });
 
   it("TWO parallel tool calls → distinct indexes and concatenable arguments", async () => {

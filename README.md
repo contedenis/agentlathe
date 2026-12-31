@@ -57,6 +57,13 @@ Agents are not only for the people who build them: publish one to the **chat** �
   <img alt="The chat as someone with the user role sees it: their chats in the sidebar, pinned, in a folder and by date, and a conversation with Support coordinator: a question about a refund, one folded line that says what the agent did (asked a sub-agent, read two skills, searched the documents, ran a script twice), another for the sub-agent that wrote the reply, and the start of its answer." src="docs/images/chat-light.png">
 </picture>
 
+An answer can be cut off half way, because someone stopped it or the app restarted. The chat says so and offers to try again, naming the tools the agent had already used, since trying again may repeat what they did. Its run is marked **interrupted**, not failed, and keeps the steps it had finished.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-cut-off-dark.png">
+  <img alt="A chat answer cut off while Support coordinator was opening a ticket: the step says Create ticket stopped before it finished, and a line under the conversation says that a restart cut the answer off and that trying again may repeat what it had already used, next to a Try again button." src="docs/images/chat-cut-off-light.png">
+</picture>
+
 Agents can also run on their own: a **schedule** sends one a message every hour, day, weekday, week or month, in your time zone, and each run lands in the same review loop as any other.
 
 And they can remember: give an agent a **memory** — one for all its runs, one per subject the caller names, or one behind a key — and it keeps short entries it reads at the start of every run and edits itself. Every change is versioned and tied to the run that made it, the run page shows what a run read and wrote, and a full memory is consolidated by the agent's model, without losing anything you cannot restore.
@@ -215,11 +222,11 @@ When you use the agent builder, the names and descriptions of what the instance 
 
 The gates, the defaults and the retention TTLs are in [docs/USAGE.md](docs/USAGE.md#recording-and-privacy); the reasoning behind them, in [SECURITY.md](SECURITY.md).
 
-What those rows add up to: how many runs came in through which transport, how many failed, how slow the typical one is against the slowest 5%, and what it cost.
+What those rows add up to: how many runs came in through which transport, how many failed or were interrupted, how slow the typical one is against the slowest 5%, and what it cost.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/metrics-dark.png">
-  <img alt="The metrics page: runs, latency, tokens with how many were cached, the cost reported by the provider, the evaluation pass rate and the runs awaiting review, with runs per day stacked by source, chat included, and a p50/p95 latency curve." src="docs/images/metrics-light.png">
+  <img alt="The metrics page: runs, with how many failed and were interrupted, latency, tokens with how many were cached, the cost reported by the provider, the evaluation pass rate and the runs awaiting review, with runs per day stacked by source, chat included, and a p50/p95 latency curve." src="docs/images/metrics-light.png">
 </picture>
 
 Separately: Next.js and Turborepo each phone home anonymous build telemetry by default. Docker and CI already disable both (`NEXT_TELEMETRY_DISABLED=1`, `TURBO_TELEMETRY_DISABLED=1`); set the same two variables yourself if you build or run scripts outside Docker.

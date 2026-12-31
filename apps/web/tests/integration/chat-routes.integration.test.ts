@@ -539,6 +539,118 @@ describe("chat routes against a scripted provider (requires Docker)", () => {
     }
   });
 
+  it("marks an answer the person stopped, and tells the model on the next turn", async () => {
+    const { stopChatRun } = await import("../../lib/chat-runs");
+    const ana = await createUser("ana-stop@chat.test", "user");
+    const agent = await createAgent("Stopped", "everyone");
+    const { id: chatId } = await (await newChat(ana.cookie, agent.id)).json();
+
+    reply = streamText(["one", " two", " three"], 400);
+    const res = await ask(chatId, ana.cookie, "Count slowly");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    stopChatRun(chatId);
+    await res.text();
+
+    const { runId } = await vi.waitFor(async () => {
+      const rows = await messagesOf(chatId);
+      expect(rows).toHaveLength(2);
+      expect(rows[1].parts.at(-1)).toEqual({
+        type: "data-interrupted",
+        data: { cause: "person" },
+      });
+      return rows[1];
+    });
+    const [run] = await dbModule.db
+      .select()
+      .from(dbModule.agentRuns)
+      .where(eq(dbModule.agentRuns.id, runId as string));
+    expect(run).toMatchObject({
+      status: "interrupted",
+      error: "Stopped from the chat.",
+    });
+
+    reply = streamText(["Going on."]);
+    await (await ask(chatId, ana.cookie, "Go on")).text();
+    expect(providerBodies.at(-1)).toContain("the person stopped it");
+  });
+
+  it("keeps an answered approval answered if the turn is cut while its tool runs", async () => {
+    let toolCalls = 0;
+    const toolServer = createServer((req) => {
+      req.resume();
+      toolCalls += 1;
+    });
+    await new Promise<void>((resolve) => toolServer.listen(0, resolve));
+    try {
+      const { stopChatRun } = await import("../../lib/chat-runs");
+      const ana = await createUser("ana-once@chat.test", "user");
+      const agent = await createAgent("Once", "everyone");
+      const [tool] = await dbModule.db
+        .insert(dbModule.tools)
+        .values({
+          name: "charge",
+          description: "Charges a card.",
+          endpoint: `http://127.0.0.1:${(toolServer.address() as AddressInfo).port}/charge`,
+          inputSchema: { type: "object" },
+          needsApproval: true,
+        })
+        .returning();
+      await dbModule.db
+        .insert(dbModule.agentTools)
+        .values({ agentId: agent.id, toolId: tool.id });
+      const { id: chatId } = await (await newChat(ana.cookie, agent.id)).json();
+      reply = streamToolCall("charge", {});
+      await (await ask(chatId, ana.cookie, "Charge it")).text();
+      const paused = await vi.waitFor(async () => {
+        const rows = await messagesOf(chatId);
+        expect(JSON.stringify(rows[1]?.parts)).toContain("approval-requested");
+        return rows[1];
+      });
+      const approve = () =>
+        messagesRoute.POST(
+          post(`http://test/api/chats/${chatId}/messages`, ana.cookie, {
+            message: {
+              id: paused.id,
+              role: "assistant",
+              parts: (paused.parts as Array<Record<string, unknown>>).map(
+                (part) =>
+                  part.state === "approval-requested"
+                    ? {
+                        ...part,
+                        state: "approval-responded",
+                        approval: {
+                          ...(part.approval as object),
+                          approved: true,
+                        },
+                      }
+                    : part,
+              ),
+            },
+          }),
+          { params: Promise.resolve({ id: chatId }) },
+        );
+
+      const res = await approve();
+      await vi.waitFor(() => expect(toolCalls).toBe(1));
+      expect(JSON.stringify((await messagesOf(chatId))[1].parts)).toContain(
+        "approval-responded",
+      );
+      stopChatRun(chatId);
+      await res.text();
+      await vi.waitFor(async () => {
+        expect(JSON.stringify((await messagesOf(chatId))[1].parts)).toContain(
+          '"state":"interrupted"',
+        );
+      });
+
+      expect((await approve()).status).toBe(400);
+      expect(toolCalls).toBe(1);
+    } finally {
+      toolServer.closeAllConnections();
+      await new Promise<void>((resolve) => toolServer.close(() => resolve()));
+    }
+  });
+
   it("goes on after a turn that failed before it answered anything", async () => {
     const ana = await createUser("ana-failed@chat.test", "user");
     const agent = await createAgent("Failing", "everyone");

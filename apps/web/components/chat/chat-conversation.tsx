@@ -3,6 +3,7 @@
 import {
   DefaultChatTransport,
   isToolUIPart,
+  isUnfinishedTool,
   lastAssistantMessageIsCompleteWithApprovalResponses,
   type ToolActivityState,
   type UIMessage,
@@ -49,9 +50,11 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  actionsTaken,
   activitySummary,
   activityText,
   type ChatActivity,
+  interruptionCause,
 } from "@/lib/chat-activity";
 import type { ChatFeedback } from "@/lib/run-feedback";
 
@@ -60,6 +63,7 @@ const ACTIVITY_ICONS: Record<ToolActivityState, typeof CheckIcon> = {
   done: CheckIcon,
   error: CircleAlertIcon,
   denied: BanIcon,
+  interrupted: TriangleAlertIcon,
 };
 
 function ActivityLine({ activity }: { activity: ChatActivity }) {
@@ -82,14 +86,20 @@ function toolPartActivity(
 ): ChatActivity | null {
   if (!isToolUIPart(part) || part.state === "approval-requested") return null;
   const name = part.title ?? toolNameOf(part);
-  const state: ToolActivityState =
-    part.state === "output-available"
-      ? "done"
-      : part.state === "output-denied"
-        ? "denied"
-        : part.state === "output-error"
-          ? "error"
-          : "running";
+  const state = ((): ToolActivityState => {
+    switch (part.state) {
+      case "output-available":
+        return "done";
+      case "output-denied":
+        return "denied";
+      case "output-error":
+        return isUnfinishedTool(part.errorText) ? "interrupted" : "error";
+      case "approval-responded":
+        return part.approval.approved ? "running" : "denied";
+      default:
+        return "running";
+    }
+  })();
   return { kind: "tool", name, state };
 }
 
@@ -158,26 +168,39 @@ type Segment =
   | { type: "part"; part: UIMessage["parts"][number]; key: string }
   | { type: "work"; items: WorkItem[]; key: string };
 
-function workItemOf(part: UIMessage["parts"][number]): WorkItem | null {
-  if (part.type === "reasoning")
-    return part.text.trim() || part.state === "streaming"
-      ? {
-          type: "reasoning",
-          text: part.text,
-          streaming: part.state === "streaming",
-        }
-      : null;
+function activityOf(
+  part: UIMessage["parts"][number],
+  active: boolean,
+): ChatActivity | null {
   const activity =
     part.type === "data-activity"
       ? (part.data as ChatActivity)
       : toolPartActivity(part);
+  return activity?.state === "running" && !active
+    ? { ...activity, state: "interrupted" }
+    : activity;
+}
+
+function workItemOf(
+  part: UIMessage["parts"][number],
+  active: boolean,
+): WorkItem | null {
+  if (part.type === "reasoning")
+    return part.text.trim() || (active && part.state === "streaming")
+      ? {
+          type: "reasoning",
+          text: part.text,
+          streaming: active && part.state === "streaming",
+        }
+      : null;
+  const activity = activityOf(part, active);
   return activity ? { type: "activity", activity } : null;
 }
 
-function segmentsOf(message: UIMessage): Segment[] {
+function segmentsOf(message: UIMessage, active: boolean): Segment[] {
   const segments: Segment[] = [];
   message.parts.forEach((part, index) => {
-    const item = workItemOf(part);
+    const item = workItemOf(part, active);
     const last = segments.at(-1);
     if (item) {
       if (last?.type === "work") last.items.push(item);
@@ -194,6 +217,39 @@ function segmentsOf(message: UIMessage): Segment[] {
     segments.push({ type: "part", part, key: `${message.id}-${index}` });
   });
   return segments;
+}
+
+const WHY_CUT_OFF = {
+  person: "You stopped this answer.",
+  restart: "This answer was cut off by a restart.",
+};
+
+function cutOffText(
+  last: UIMessage | undefined,
+  leftOpen: boolean,
+): string | null {
+  if (!last) return null;
+  if (
+    last.role === "user" ||
+    last.parts.every((part) => part.type === "step-start")
+  )
+    return "This message got no answer. If the agent had already started to act, trying again may repeat it.";
+  const activities = last.parts.flatMap((part) => {
+    const activity = activityOf(part, false);
+    return activity ? [activity] : [];
+  });
+  const cause = interruptionCause(last);
+  if (
+    !cause &&
+    !leftOpen &&
+    !activities.some((activity) => activity.state === "interrupted")
+  )
+    return null;
+  const why = cause ? WHY_CUT_OFF[cause] : "This answer was cut off.";
+  const actions = actionsTaken(activities);
+  return actions.length > 0
+    ? `${why} It had already used ${new Intl.ListFormat("en").format(actions)}, so trying again may repeat that.`
+    : why;
 }
 
 type PendingApproval = { id: string; toolName: string; input: unknown };
@@ -258,6 +314,8 @@ export function ChatConversation({
   const router = useRouter();
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [leftOpenId, setLeftOpenId] = useState<string | null>(null);
+  const [behind, setBehind] = useState(false);
   const agentName = agent?.name ?? "the agent";
   const avatar = agent ? (
     <AgentAvatar name={agent.name} seed={agent.slug} />
@@ -282,21 +340,41 @@ export function ChatConversation({
       }),
     }),
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-    onFinish: () => router.refresh(),
+    onFinish: ({ message, isAbort, isDisconnect, isError }) => {
+      setLeftOpenId(isAbort || isDisconnect || isError ? message.id : null);
+      if (isDisconnect || isError) setBehind(true);
+      else router.refresh();
+    },
   });
 
   const isBusy = status === "submitted" || status === "streaming";
 
-  useEffect(() => {
-    if (!isBusy && initialMessages.length > messages.length)
-      setMessages(initialMessages);
-  }, [initialMessages, isBusy, messages.length, setMessages]);
+  const lastMessage = messages.at(-1);
+  const lastStored = initialMessages.at(-1);
+  const behindStored =
+    initialMessages.length > messages.length ||
+    (lastStored?.id === lastMessage?.id &&
+      interruptionCause(lastStored) !== null &&
+      interruptionCause(lastMessage) === null);
 
   useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => router.refresh(), 3000);
+    if (!isBusy && behindStored) setMessages(initialMessages);
+  }, [initialMessages, isBusy, behindStored, setMessages]);
+
+  useEffect(() => {
+    if (!running && !behind) return;
+    // With the server down, a refresh would leave the browser on its own error page.
+    const timer = setInterval(async () => {
+      const up = await fetch("/api/health").then(
+        (res) => res.ok,
+        () => false,
+      );
+      if (!up) return;
+      setBehind(false);
+      router.refresh();
+    }, 3000);
     return () => clearInterval(timer);
-  }, [running, router]);
+  }, [running, behind, router]);
 
   const pending: PendingApproval[] = [];
   for (const message of messages)
@@ -310,8 +388,11 @@ export function ChatConversation({
 
   const canSend = available && !isBusy && !running && pending.length === 0;
   const lastUser = messages.findLast((message) => message.role === "user");
-  const lastId = messages.at(-1)?.id;
-  const canRegenerate = canSend && messages.at(-1)?.role === "assistant";
+  const lastId = lastMessage?.id;
+  const cutOff = canSend
+    ? cutOffText(lastMessage, leftOpenId !== null && leftOpenId === lastId)
+    : null;
+  const canRegenerate = canSend && !cutOff && lastMessage?.role === "assistant";
   const [editing, setEditing] = useState<string | null>(null);
   const empty = messages.length === 0 && !running;
 
@@ -452,7 +533,10 @@ export function ChatConversation({
                 avatar={message.role === "assistant" ? avatar : undefined}
               >
                 <MessageContent>
-                  {segmentsOf(message).map((segment) =>
+                  {segmentsOf(
+                    message,
+                    message.id === lastId && (isBusy || running),
+                  ).map((segment) =>
                     segment.type === "work" ? (
                       segment.items.length === 1 ? (
                         <WorkItemView
@@ -540,6 +624,16 @@ export function ChatConversation({
             }
           />
         ))}
+        {cutOff && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-2.5">
+            <p className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
+              {cutOff}
+            </p>
+            <Button size="sm" variant="outline" onClick={() => regenerate()}>
+              Try again
+            </Button>
+          </div>
+        )}
         {running && !isBusy && (
           <p className="text-center text-[12.5px] text-muted-foreground">
             {agentName} is still answering. The reply appears here when it ends.

@@ -1,27 +1,29 @@
+import { type ActiveRun, startRun } from "./active-runs";
+
 declare global {
-  var __agentlatheChatRuns: Map<string, AbortController> | undefined;
+  var __agentlatheChatRuns: Map<string, ActiveRun> | undefined;
 }
 
-function runs(): Map<string, AbortController> {
+function runs(): Map<string, ActiveRun> {
   globalThis.__agentlatheChatRuns ??= new Map();
   return globalThis.__agentlatheChatRuns;
 }
 
-export function startChatRun(chatId: string): AbortController | null {
-  if (runs().has(chatId)) return null;
-  const controller = new AbortController();
-  runs().set(chatId, controller);
-  return controller;
+export function startChatRun(chatId: string): ActiveRun | null {
+  const run = startRun();
+  if (run) runs().set(chatId, run);
+  return run;
 }
 
-export function finishChatRun(chatId: string, controller: AbortController) {
-  if (runs().get(chatId) === controller) runs().delete(chatId);
+export function finishChatRun(chatId: string, run: ActiveRun) {
+  if (runs().get(chatId) === run) runs().delete(chatId);
+  run.finish();
 }
 
 export function stopChatRun(chatId: string): boolean {
-  const controller = runs().get(chatId);
-  if (!controller) return false;
-  controller.abort(new Error("Stopped from the chat."));
+  const run = runs().get(chatId);
+  if (!run) return false;
+  run.stop("Stopped from the chat.");
   return true;
 }
 

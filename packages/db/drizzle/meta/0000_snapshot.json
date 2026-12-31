@@ -922,7 +922,7 @@
         },
         "agent_run_calls_status_check": {
           "name": "agent_run_calls_status_check",
-          "value": "\"agent_run_calls\".\"status\" in ('ok','error','denied')"
+          "value": "\"agent_run_calls\".\"status\" in ('ok','error','denied','interrupted')"
         }
       },
       "isRLSEnabled": false
@@ -1337,7 +1337,7 @@
         },
         "agent_runs_status_check": {
           "name": "agent_runs_status_check",
-          "value": "\"agent_runs\".\"status\" in ('ok','error')"
+          "value": "\"agent_runs\".\"status\" in ('ok','error','interrupted')"
         }
       },
       "isRLSEnabled": false
@@ -4531,6 +4531,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "failing_since": {
+          "name": "failing_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "paused_reason": {
           "name": "paused_reason",

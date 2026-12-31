@@ -304,6 +304,7 @@ export function AgentPlayground({
                             : `${message.id}-${index}`
                         }
                         part={part}
+                        running={isBusy && message.id === lastId}
                       />
                     ),
                   )}

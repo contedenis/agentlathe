@@ -315,7 +315,7 @@ export function RunTry({
               it says now.
             </p>
           )}
-          <Answer messages={answer} noteFor={noteFor} />
+          <Answer messages={answer} noteFor={noteFor} running={busy} />
           {pending.map((part) => (
             <PausedCall
               key={isToolUIPart(part) ? part.toolCallId : undefined}

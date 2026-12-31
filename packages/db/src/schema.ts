@@ -22,7 +22,9 @@ import {
 } from "drizzle-orm/pg-core";
 import {
   AGENT_RUN_CALL_KINDS,
+  AGENT_RUN_CALL_STATUSES,
   AGENT_RUN_SOURCES,
+  AGENT_RUN_STATUSES,
   type AgentBuild,
   API_KEY_KINDS,
   CHAT_ACCESS,
@@ -225,6 +227,7 @@ export const schedules = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     nextRunAt: timestamp("next_run_at", { withTimezone: true }),
     consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    failingSince: timestamp("failing_since", { withTimezone: true }),
     pausedReason: text("paused_reason"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -322,7 +325,10 @@ export const agentRuns = pgTable(
       "agent_runs_source_check",
       sql`${table.source} in (${sqlInList(AGENT_RUN_SOURCES)})`,
     ),
-    check("agent_runs_status_check", sql`${table.status} in ('ok','error')`),
+    check(
+      "agent_runs_status_check",
+      sql`${table.status} in (${sqlInList(AGENT_RUN_STATUSES)})`,
+    ),
   ],
 );
 
@@ -423,7 +429,7 @@ export const agentRunCalls = pgTable(
     ),
     check(
       "agent_run_calls_status_check",
-      sql`${table.status} in ('ok','error','denied')`,
+      sql`${table.status} in (${sqlInList(AGENT_RUN_CALL_STATUSES)})`,
     ),
   ],
 );

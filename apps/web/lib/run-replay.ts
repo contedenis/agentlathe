@@ -2,6 +2,7 @@ import { RESERVED_TOOL_NAMES } from "@agentlathe/db/naming";
 import {
   callKey,
   isToolUIPart,
+  isUnfinishedTool,
   type RecordedCall,
   type UIMessage,
 } from "@agentlathe/runner/chat-ui";
@@ -42,14 +43,18 @@ function resultOf(part: Part): RecordedCall["result"] | null {
 }
 
 const NEVER_RAN =
-  /^(\w+: )?(Model tried to call unavailable tool|Invalid input for tool) /;
+  /^(\w+: )?(Model tried to call unavailable tool|Invalid input for tool|Not run:) /;
 
 function recordedCalls(messages: UIMessage[]): RecordedCall[] {
   return messages.flatMap((message) =>
     message.parts.flatMap((part) => {
       const result = resultOf(part);
       if (!result || !isToolUIPart(part)) return [];
-      if (result.type === "error" && NEVER_RAN.test(result.message)) return [];
+      if (
+        result.type === "error" &&
+        (NEVER_RAN.test(result.message) || isUnfinishedTool(result.message))
+      )
+        return [];
       return [{ toolName: nameOf(part), input: part.input, result }];
     }),
   );

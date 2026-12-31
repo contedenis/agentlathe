@@ -254,6 +254,7 @@ describe("schedule routes (requires Docker)", () => {
         isActive: false,
         nextRunAt: null,
         consecutiveFailures: 5,
+        failingSince: new Date(),
         pausedReason: "Paused after 5 consecutive failures.",
       })
       .where(eq(dbModule.schedules.id, created.id));
@@ -266,6 +267,7 @@ describe("schedule routes (requires Docker)", () => {
     expect(await res.json()).toMatchObject({
       isActive: true,
       consecutiveFailures: 0,
+      failingSince: null,
       pausedReason: null,
       nextRunAt: expect.any(String),
     });

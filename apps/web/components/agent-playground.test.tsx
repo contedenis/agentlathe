@@ -102,6 +102,59 @@ describe("AgentPlayground", () => {
     });
   });
 
+  it("stops showing a tool as running once the turn is stopped", async () => {
+    const user = userEvent.setup();
+    const chunks = [
+      { type: "start", messageId: "assistant-1" },
+      { type: "start-step" },
+      {
+        type: "tool-input-available",
+        toolCallId: "call-1",
+        toolName: "lookup",
+        input: {},
+      },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async (_url: string, init: RequestInit) =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                for (const chunk of chunks)
+                  controller.enqueue(
+                    new TextEncoder().encode(
+                      `data: ${JSON.stringify(chunk)}\n\n`,
+                    ),
+                  );
+                init.signal?.addEventListener("abort", () =>
+                  controller.error(new DOMException("stopped", "AbortError")),
+                );
+              },
+            }),
+            { headers: { "content-type": "text/event-stream" } },
+          ),
+      ),
+    );
+    render(
+      <AgentPlayground
+        agentId="agent-1"
+        agentName="Support"
+        agentSlug="support"
+      />,
+    );
+
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "hello");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Running")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(
+      await screen.findByText(/Stopped before it finished/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Running")).toBeNull();
+  });
+
   it("renders a run link from a data-run part", async () => {
     const user = userEvent.setup();
     const fetchMock = vi

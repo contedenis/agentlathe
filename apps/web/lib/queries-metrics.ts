@@ -142,6 +142,7 @@ const runTotalsSelect = (where: SQL | undefined) =>
     .select({
       ...runAggregates,
       ...costAggregates,
+      interrupted: sql<number>`(count(*) filter (where ${agentRuns.status} = 'interrupted'))::int`,
       p50DurationMs: p50,
       p95DurationMs: p95,
       inputTokens: sql<number>`coalesce(sum(${agentRuns.inputTokens}), 0)::int`,

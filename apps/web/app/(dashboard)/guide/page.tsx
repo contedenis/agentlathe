@@ -475,6 +475,11 @@ export default function GuidePage() {
             agent will not get all of it.
           </li>
           <li>
+            An answer cut off by <B>Stop</B> or a restart says so and offers{" "}
+            <B>Try again</B>, naming the tools it had already used: trying again
+            may repeat what they did.
+          </li>
+          <li>
             A 👎 lands in <B>Needs attention</B> on Home and Runs, with the
             person&apos;s comment, until someone marks it reviewed on the run
             page.
@@ -597,7 +602,9 @@ export default function GuidePage() {
           <P>
             It reached <B>Max steps</B>: each model call is a step, and a task
             with many tool calls needs more of them. A run is also stopped after
-            30 minutes by default, and then recorded as failed.
+            30 minutes by default, or after 5 without a word from its model, and
+            then recorded as failed. One marked <B>interrupted</B> was cut from
+            outside: someone stopped it, its client left or the app restarted.
           </P>
         </Question>
         <Question question="A tool that needs approval is always denied.">
@@ -675,8 +682,9 @@ export default function GuidePage() {
           <P>
             A run that comes due while the app is down, or while the previous
             one is still going, is skipped and not made up later. After five
-            failed or blocked runs in a row the schedule pauses and says why on
-            its page; activate it again once that is solved.
+            failed or blocked runs in a row, over at least a day, the schedule
+            pauses and says why on its page; activate it again once that is
+            solved.
           </P>
         </Question>
         <Question question="Someone left the team, or wants their data deleted.">

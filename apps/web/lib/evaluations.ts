@@ -8,7 +8,7 @@ import {
   runEvaluations,
   runTranscripts,
 } from "@agentlathe/db";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { evaluationInput, ORIGINAL_HEADER } from "./evaluation-input";
 import { deriveStatus } from "./evaluation-verdict";
 import { askJudge, type JudgeQuestion } from "./judge";
@@ -309,7 +309,13 @@ export async function evaluateRecentRuns(
     .select({ id: agentRuns.id })
     .from(agentRuns)
     .innerJoin(runTranscripts, eq(runTranscripts.runId, agentRuns.id))
-    .where(and(eq(agentRuns.agentId, agentId), notDraftRun))
+    .where(
+      and(
+        eq(agentRuns.agentId, agentId),
+        ne(agentRuns.status, "interrupted"),
+        notDraftRun,
+      ),
+    )
     .orderBy(desc(agentRuns.createdAt))
     .limit(limit);
   summary.runs = runs.length;

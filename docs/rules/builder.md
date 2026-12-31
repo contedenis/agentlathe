@@ -1,0 +1,10 @@
+# The agent builder
+
+The mechanism is in [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md#the-agent-builder). What you must not break:
+
+- **The builder never writes.** Its tools read and validate; a proposal reaches the database only through the form a person saves. A `propose_*` tool that inserts, or an "apply" endpoint, removes the review that makes a builder acceptable at all.
+- **`loadBuilderCatalog` decides what leaves the instance.** It maps rows to ids, names and descriptions. Passing a row through (`getAgentFormCatalogs` returns full rows, endpoints and skill bodies included) sends endpoints, which can carry a secret in their path or query, to the provider. Anything new the builder reads must be added to [`SECURITY.md`](../../SECURITY.md#the-builder-sends-your-catalog-to-its-model) in the same commit.
+- **The builder is not a run.** No `createRecorder`, no `agent_runs` row: `agent_runs.agent_id` is `NOT NULL` and the builder has no agent. Recording it needs a schema decision, not a nullable hack.
+- **Everything the builder reads is untrusted text.** Transcripts are written by whoever calls an agent, notes and descriptions by anyone at the dashboard. The instructions frame all of it as data, and the card must keep naming what a proposal changes (`changedFields`), a removed approval above all: the person's review is the only control, and a card that says "3 fields changed" is not a review.
+- **A proposal is validated in `execute` and rejected by throwing.** The card renders only for `output-available`; returning `{ ok: false }` instead of throwing shows the person a proposal the form will refuse.
+- **`draft` is not `initial`.** A proposal for an existing agent goes into its draft (`AgentEditor`). In every form `initial` means "edit this row" and switches the submit to a `PATCH`, so a proposal passed as `initial` is saved as an edit instead of a new row. A proposal goes in as `draft`, and the form is remounted by `key` when one is loaded, because the fields read their starting value once.

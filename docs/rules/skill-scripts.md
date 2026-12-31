@@ -1,0 +1,13 @@
+# Skill scripts
+
+The mechanism is in [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md#skill-scripts). What you must not break:
+
+- **`runScript` (`packages/runner/src/sandbox.ts`) is the only way operator code runs.** Only an admin can write or test-run a script (see [Auth](auth.md)), but a script is still code from whoever holds or takes over an admin account. Never `eval`, `new Function`, `vm` or a child process for a script, in the runner or in a route.
+- **The VM gets no host function.** `sandbox-vm.ts` passes the input in and takes a JSON string out; `console` is defined inside the VM. Exposing `fetch`, a timer, `process.env` or any callback into Node turns the sandbox into the server, and reading `AGENTLATHE_SECRET_*` from it breaks the allowlist the MCP auth rule depends on.
+- **The memory bound is the `WebAssembly.Memory` maximum, set where the module is created.** QuickJS's `setMemoryLimit` counts allocations, not bytes, in this build: with it alone a script committed 2 GB.
+- **Logs and error text are capped on the host as well as in the VM.** The script shares a scope with the VM's cap and can lift it; without the host cap the script decides how much text reaches the model and the transcript.
+- **A script's time limit must terminate the work.** The interrupt handler stops the VM and the host terminates the worker; a `Promise.race` against a timer, like `withTimeout` in `tools.ts`, would leave an endless loop running on a core.
+- **Scripts run four at a time per process, with a short queue.** `runScript` takes a slot before it spawns and releases it in `finally`. Without the cap a looping agent, or the test endpoint, starts a worker per call and exhausts cores and memory; a release outside `finally` leaks a slot on every failed script until none are left.
+- **The worker is per run and never reused.** A pooled worker would carry one script's globals into the next.
+- **The single-file QuickJS variant is deliberate.** The standalone build copies only what Next traces, and a separate `.wasm` asset is not traced, so scripts would pass in `next dev` and in the tests and fail in the image. Swapping the variant, or moving the worker out of `packages/runner`, needs the standalone build checked (`node apps/web/.next/standalone/apps/web/server.js` and a call to `/api/skills/test-run`), not only the tests: the unit suites replace the worker with an in-process stand-in.
+- **A script call is recorded under its tool name, `load_skill` under the skill's name** (`describeCall`). The metrics page lists a scripted skill twice on that basis; recording both under the skill's name merges loads and runs, and a script input with a `name` field would be recorded under that value.

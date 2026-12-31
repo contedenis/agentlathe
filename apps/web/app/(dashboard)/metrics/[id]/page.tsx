@@ -162,7 +162,7 @@ export default async function AgentMetricsPage({
             <Stat
               label="Latency"
               value={formatDuration(totals.p95DurationMs)}
-              sub={`typical run ${formatDuration(totals.p50DurationMs)} · ${Math.round((totals.errors / totals.runs) * 100)}% failed`}
+              sub={`typical run ${formatDuration(totals.p50DurationMs)} · ${Math.round((totals.errors / totals.runs) * 100)}% failed${totals.interrupted > 0 ? ` · ${fmt(totals.interrupted)} interrupted` : ""}`}
             />
             <Stat
               label="Cost"

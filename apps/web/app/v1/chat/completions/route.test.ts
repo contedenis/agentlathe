@@ -28,6 +28,7 @@ vi.mock("@agentlathe/runner", () => ({
     agent: { generate, stream },
     cleanup: async () => {},
     stats: () => ({}),
+    output: () => [],
   }),
   toOpenAIChatCompletion: () => {
     throw new Error("serializer bug");

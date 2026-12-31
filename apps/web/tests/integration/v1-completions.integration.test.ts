@@ -7,6 +7,7 @@ import {
 } from "@testcontainers/postgresql";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -361,6 +362,76 @@ describe("POST /v1/chat/completions against a scripted provider (requires Docker
       expect(run).toBeDefined();
       expect(run.status).toBe("error");
       expect(run.error).toBeTruthy();
+    });
+  });
+
+  describe("a run cut before it ended", () => {
+    const hangs: ProviderHandler = (_body, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        chunk({
+          ...base,
+          choices: [
+            { index: 0, delta: { content: "half" }, finish_reason: null },
+          ],
+        }),
+      );
+    };
+    const request = (stream: boolean) =>
+      completionRequest({
+        model: agent.name,
+        messages: [{ role: "user", content: "hi" }],
+        stream,
+      });
+    const forgetShutdown = () => {
+      (
+        globalThis as { __agentlatheActiveRuns?: unknown }
+      ).__agentlatheActiveRuns = undefined;
+    };
+
+    afterEach(() => {
+      forgetShutdown();
+      provider.closeAllConnections();
+    });
+
+    it("is recorded as interrupted when the client closes the stream", async () => {
+      handleCompletion = hangs;
+      const res = await route.POST(request(true));
+      const reader = res.body?.getReader();
+      await reader?.read();
+      await reader?.cancel();
+
+      await vi.waitFor(async () => {
+        expect(await latestRun()).toMatchObject({
+          status: "interrupted",
+          error: "The client closed the connection.",
+        });
+      });
+    });
+
+    it("ends on an error at a restart, tells the client not to retry on its own, and accepts no more runs", async () => {
+      const { stopActiveRuns } = await import("../../lib/active-runs");
+      handleCompletion = hangs;
+      const streamed = await route.POST(request(true));
+      const body = streamed.text();
+      const whole = route.POST(request(false));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await stopActiveRuns(0, 5000);
+
+      expect(await body).toContain("interrupted before it finished");
+      expect(await body).not.toContain("[DONE]");
+      const res = await whole;
+      expect(res.status).toBe(503);
+      expect(res.headers.get("x-should-retry")).toBe("false");
+
+      const refused = await route.POST(request(false));
+      expect(refused.status).toBe(503);
+      expect(refused.headers.get("retry-after")).toBe("5");
+      const runs = await dbModule.db.select().from(dbModule.agentRuns);
+      expect(runs.map((run) => run.status)).toEqual([
+        "interrupted",
+        "interrupted",
+      ]);
     });
   });
 

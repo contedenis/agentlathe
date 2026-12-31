@@ -4,6 +4,29 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-31
+
+### Added
+
+- Runs have a new status, **interrupted**, for the ones cut from outside: someone clicked **Stop** or closed the Playground, the client closed the connection, or the app restarted. They were recorded as fine, or as failed when they came from MCP or a schedule. Their page says why; they do not count as failed, are not judged on their own and do not go to **Needs attention**. See [Agents](docs/USAGE.md#agents).
+- In the chat, an answer that was cut off says so and offers **Try again**, naming the tools it had already used, because trying again may repeat what they did. The agent is told about it in the next message.
+- `MODEL_SILENCE_SECONDS` stops a run whose model sends nothing for that long, 5 minutes by default and 10 for the calls that are not streamed. Before, it waited for the 30 minutes of the whole run. The time tools take does not count.
+- `seed:runs` includes a few interrupted runs.
+
+### Changed
+
+- When the app stops, it waits up to 20 seconds for every run in progress, not only the scheduled ones, and records the ones it has to cut. Meanwhile it takes no new runs: `/v1`, MCP, the chat and the Playground answer 503. A `/v1` client whose run is cut gets an error instead of what looked like a complete answer.
+- A schedule pauses itself after 5 or more failures in a row over at least 24 hours. An hourly one used to pause after an outage of five hours.
+
+### Fixed
+
+- The transcript of a run that failed or was cut in `/v1`, MCP or a schedule keeps the steps it had finished. It was stored without an answer.
+- A run whose MCP client left while it was being asked for an approval went on for up to two minutes. It now ends at once.
+- A schedule that paused itself went on showing a next run.
+- The latency chart on **Metrics** cut off the first digit of 100 seconds or more.
+- After **Stop** in the Playground, a tool in progress went on showing as running.
+- If the app stopped while an approved tool was running in the chat, the approval stayed open and could be given twice.
+
 ## [0.12.0] - 2026-12-31
 
 ### Added
@@ -341,7 +364,8 @@ What changed in each version of agentlathe, written for the people running an in
 
 First public release: agents defined in Postgres and exposed through an in-app Playground, an OpenAI-compatible `/v1` and one MCP endpoint per agent, with HTTP tools, MCP servers, skills, sub-agents and approval gates. Every call becomes a run you can read and annotate with fix drafts, and `/metrics` covers runs, latency, tokens and cost.
 
-[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/contedenis/agentlathe/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/contedenis/agentlathe/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/contedenis/agentlathe/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/contedenis/agentlathe/compare/v0.9.0...v0.10.0

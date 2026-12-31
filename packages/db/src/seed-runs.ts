@@ -1,7 +1,11 @@
 import { and, asc, eq, ne } from "drizzle-orm";
 import { isMain } from "./cli-entry";
 import { db } from "./client";
-import { DEFAULT_JUDGE_MODEL, DEFAULT_TRANSCRIPT_TTL_DAYS } from "./constants";
+import {
+  DEFAULT_JUDGE_MODEL,
+  DEFAULT_TRANSCRIPT_TTL_DAYS,
+  UNFINISHED_TOOL,
+} from "./constants";
 import {
   httpToolName,
   mcpToolName,
@@ -44,6 +48,12 @@ const OPEN_NOTES = 6;
 const OPEN_FEEDBACK = 4;
 const UP_RATE = 0.35;
 const DOWN_RATE = 0.3;
+const INTERRUPTED_RATE = 0.04;
+
+const CUT_BY: Partial<Record<AgentRunSource, string>> = {
+  chat: "Stopped from the chat.",
+  dashboard: "Stopped from the dashboard, or the page was closed.",
+};
 
 const COMPLAINTS = [
   "It promised something nobody had confirmed.",
@@ -381,38 +391,47 @@ function between(low: number, high: number): number {
 
 function transcriptOutput(
   capabilities: Capability[],
-  answer: string,
+  answer: string | null,
   recorded: Scenario["calls"],
+  cut?: Capability,
 ) {
   const calls = capabilities.map((cap, index) => ({
     toolCallId: `call_${index}`,
     toolName: cap.toolName,
     input: recorded?.[cap.toolName]?.input ?? cap.input,
+    cut: cap === cut,
   }));
   return [
     ...(calls.length > 0
       ? [
           {
             role: "assistant",
-            content: calls.map((call) => ({ type: "tool-call", ...call })),
+            content: calls.map(({ cut: _cut, ...call }) => ({
+              type: "tool-call",
+              ...call,
+            })),
           },
           {
             role: "tool",
-            content: calls.map(({ toolCallId, toolName }) => ({
+            content: calls.map(({ toolCallId, toolName, cut }) => ({
               type: "tool-result",
               toolCallId,
               toolName,
-              output: {
-                type: "text",
-                value: recorded?.[toolName]
-                  ? JSON.stringify(recorded[toolName].output)
-                  : "(simulated result)",
-              },
+              output: cut
+                ? { type: "error-text", value: UNFINISHED_TOOL }
+                : {
+                    type: "text",
+                    value: recorded?.[toolName]
+                      ? JSON.stringify(recorded[toolName].output)
+                      : "(simulated result)",
+                  },
             })),
           },
         ]
       : []),
-    { role: "assistant", content: [{ type: "text", text: answer }] },
+    ...(answer === null
+      ? []
+      : [{ role: "assistant", content: [{ type: "text", text: answer }] }]),
   ];
 }
 
@@ -482,12 +501,17 @@ export async function seedRuns() {
       const profile = pickWeighted(profiles, progress);
       const source = pick(profile.sources);
       const failed = Math.random() < 0.04;
+      const interrupted = !failed && Math.random() < INTERRUPTED_RATE;
 
       const scenario = pick(SCENARIOS[profile.name] ?? GENERIC_SCENARIOS);
       const chosen = profile.capabilities.filter(
         (cap) => scenario.calls?.[cap.toolName] || Math.random() < cap.weight,
       );
       const approvalCaps = chosen.filter((cap) => cap.needsApproval);
+      const cut = interrupted
+        ? chosen.filter((cap) => !cap.needsApproval).at(-1)
+        : undefined;
+      const reported = !failed && (!interrupted || cut !== undefined);
       const approvalsRequested = source === "mcp" ? approvalCaps.length : 0;
       const grantedCaps = new Set(
         approvalCaps.filter(() => Math.random() < 0.7),
@@ -528,31 +552,43 @@ export async function seedRuns() {
             : null,
         userId: person,
         threadId: person ? crypto.randomUUID() : null,
-        status: failed ? "error" : "ok",
+        status: failed ? "error" : interrupted ? "interrupted" : "ok",
         model: profile.model,
         durationMs: duration(profile.baseDurationMs),
-        steps: 1 + chosen.length,
+        steps: interrupted ? Math.min(chosen.length, 1) : 1 + chosen.length,
         toolCalls: chosen.length,
-        inputTokens: failed ? null : inputTokens,
-        cachedInputTokens: failed ? null : cachedInputTokens,
-        outputTokens: failed ? null : outputTokens,
-        costUsd: failed ? null : costUsd,
+        inputTokens: reported ? inputTokens : null,
+        cachedInputTokens: reported ? cachedInputTokens : null,
+        outputTokens: reported ? outputTokens : null,
+        costUsd: reported ? costUsd : null,
         approvalsRequested,
         approvalsGranted,
-        error: failed ? "Upstream tool returned 502" : null,
+        error: failed
+          ? "Upstream tool returned 502"
+          : interrupted
+            ? (CUT_BY[source] ?? "The client closed the connection.")
+            : null,
         createdAt,
       });
 
-      const judged = failed
-        ? []
-        : verdicts(
-            profile.criteria,
-            runId,
-            Math.random() < FAIL_RATE,
-            createdAt,
-          );
+      const judged =
+        failed || interrupted
+          ? []
+          : verdicts(
+              profile.criteria,
+              runId,
+              Math.random() < FAIL_RATE,
+              createdAt,
+            );
       verdictValues.push(...judged);
-      if (!failed && dayOffset < DEFAULT_TRANSCRIPT_TTL_DAYS) {
+      if (interrupted && dayOffset < DEFAULT_TRANSCRIPT_TTL_DAYS)
+        transcriptValues.push({
+          runId,
+          input: [{ role: "user", content: scenario.ask }],
+          output: transcriptOutput(chosen, null, scenario.calls, cut),
+          createdAt,
+        });
+      if (!failed && !interrupted && dayOffset < DEFAULT_TRANSCRIPT_TTL_DAYS) {
         const flagged = judged.some((verdict) => verdict.status === "fail");
         const ratedDown =
           person !== null && (flagged || Math.random() < DOWN_RATE);
@@ -612,9 +648,11 @@ export async function seedRuns() {
               : jitter(650, 0.7),
           status: denied
             ? ("denied" as const)
-            : Math.random() < 0.05
-              ? ("error" as const)
-              : ("ok" as const),
+            : cap === cut
+              ? ("interrupted" as const)
+              : Math.random() < 0.05
+                ? ("error" as const)
+                : ("ok" as const),
         });
       }
     }

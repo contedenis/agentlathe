@@ -12,7 +12,9 @@ import {
 } from "./constants";
 import {
   type AgentRunCallKind,
+  type AgentRunCallStatus,
   type AgentRunSource,
+  type AgentRunStatus,
   agentRunCalls,
   agentRuns,
   type MemorySeen,
@@ -116,7 +118,7 @@ export type AgentRunCall = {
   kind: AgentRunCallKind;
   name: string;
   durationMs?: number | null;
-  status?: "ok" | "error" | "denied";
+  status?: AgentRunCallStatus;
 };
 
 export type AgentRunRecord = {
@@ -130,7 +132,7 @@ export type AgentRunRecord = {
   threadId?: string | null;
   subjectId?: string | null;
   durationMs: number;
-  status?: "ok" | "error";
+  status?: AgentRunStatus;
   model?: string | null;
   steps?: number;
   toolCalls?: number;

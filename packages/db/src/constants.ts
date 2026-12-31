@@ -8,6 +8,20 @@ export const AGENT_RUN_SOURCES = [
 ] as const;
 export type AgentRunSource = (typeof AGENT_RUN_SOURCES)[number];
 
+export const AGENT_RUN_STATUSES = ["ok", "error", "interrupted"] as const;
+export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
+
+export const AGENT_RUN_CALL_STATUSES = [
+  "ok",
+  "error",
+  "denied",
+  "interrupted",
+] as const;
+export type AgentRunCallStatus = (typeof AGENT_RUN_CALL_STATUSES)[number];
+
+export const UNFINISHED_TOOL =
+  "Stopped before it finished. It may have taken effect, so check before calling it again.";
+
 export const USER_ROLES = ["admin", "editor", "user", "pending"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 

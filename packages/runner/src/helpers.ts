@@ -7,8 +7,9 @@ import {
   TOOL_RESULT_CONTEXT_SHARE,
 } from "@agentlathe/db";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { ToolSet } from "ai";
+import { type ToolSet, wrapLanguageModel } from "ai";
 import { listedModels } from "./listed-models";
+import { stopSilentModel } from "./model-silence";
 import { PROVIDER_BASE_URL } from "./provider-url";
 
 const provider = createOpenAICompatible({
@@ -20,7 +21,10 @@ const provider = createOpenAICompatible({
 });
 
 export function buildProvider(model: string) {
-  return provider(model);
+  return wrapLanguageModel({
+    model: provider(model),
+    middleware: stopSilentModel,
+  });
 }
 
 const DEFAULT_RUN_TIMEOUT_SECONDS = 30 * 60;

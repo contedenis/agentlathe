@@ -11,6 +11,12 @@ import {
   toOpenAIChatCompletionStream,
 } from "@agentlathe/runner";
 import { z } from "zod";
+import {
+  type ActiveRun,
+  CLIENT_LEFT,
+  RESTARTING,
+  startRun,
+} from "@/lib/active-runs";
 import { callerSubject, canUseAgent } from "@/lib/api-key-policy";
 import { authenticateApiKey, openAIKeyError } from "@/lib/api-keys";
 import { MAX_V1_REQUEST_BYTES } from "@/lib/attachment-policy";
@@ -55,6 +61,20 @@ function errorResponse(
   status: number,
 ): Response {
   return Response.json({ error: { message, type } }, { status });
+}
+
+// OpenAI's clients retry a 5xx on their own, which would repeat what the run already did.
+function interruptedResponse(): Response {
+  return Response.json(
+    {
+      error: {
+        message:
+          "The run was interrupted before it finished. Some of its actions may have taken effect.",
+        type: "api_error",
+      },
+    },
+    { status: 503, headers: { "x-should-retry": "false" } },
+  );
 }
 
 export async function POST(req: Request) {
@@ -105,6 +125,8 @@ export async function POST(req: Request) {
   let runtime: Awaited<ReturnType<typeof buildAgentRuntime>>["agent"];
   let cleanup: Awaited<ReturnType<typeof buildAgentRuntime>>["cleanup"];
   let stats: Awaited<ReturnType<typeof buildAgentRuntime>>["stats"];
+  let output: Awaited<ReturnType<typeof buildAgentRuntime>>["output"];
+  let run: ActiveRun | null = null;
   let recorder: RunRecorder;
   let messages: ReturnType<typeof openAIMessagesToModelMessages>;
   let transcriptInput: unknown;
@@ -137,6 +159,12 @@ export async function POST(req: Request) {
     }
     transcriptInput = prepared.transcript;
     attachments = prepared.attachments;
+    run = startRun({ signal: req.signal, reason: CLIENT_LEFT });
+    if (!run)
+      return Response.json(
+        { error: { message: RESTARTING, type: "api_error" } },
+        { status: 503, headers: { "retry-after": "5" } },
+      );
     const threadId = req.headers.get("x-thread-id")?.slice(0, 200) || null;
     recorder = createRecorder({
       agent,
@@ -145,12 +173,14 @@ export async function POST(req: Request) {
       subjectId,
       userId: caller.userId,
       apiKeyId: caller.apiKeyId,
+      signal: run.signal,
     });
 
     ({
       agent: runtime,
       cleanup,
       stats,
+      output,
     } = await buildAgentRuntime(agent, {
       buildApproval: buildHeadlessToolApproval,
       allowSystemInMessages: true,
@@ -158,6 +188,7 @@ export async function POST(req: Request) {
       run: { subjectId, memoryKey: memoryKey.value },
     }));
   } catch (err) {
+    run?.finish();
     console.error(err);
     return errorResponse(
       "The server had an error while processing your request.",
@@ -165,6 +196,7 @@ export async function POST(req: Request) {
       500,
     );
   }
+  const { signal, stop, finish } = run;
 
   const runStats = () =>
     body.tools?.length
@@ -172,14 +204,10 @@ export async function POST(req: Request) {
       : stats();
 
   if (body.stream) {
-    const abort = new AbortController();
-    if (req.signal.aborted) abort.abort();
-    else
-      req.signal.addEventListener("abort", () => abort.abort(), { once: true });
     try {
       const result = await runtime.stream({
         messages,
-        abortSignal: abort.signal,
+        abortSignal: signal,
         timeout: runTimeout(),
       });
       return toOpenAIChatCompletionStream(
@@ -193,22 +221,27 @@ export async function POST(req: Request) {
         },
         // Fired by the serializer's onDone: cleaning up earlier kills the MCP clients mid-stream.
         async ({ error }) => {
-          await cleanup();
-          const steps = await Promise.resolve(result.steps).catch(() => []);
-          await recorder.record({ stats: runStats(), error });
-          await recorder.attachTranscript(
-            transcriptInput,
-            steps.flatMap((step) => step.response.messages),
-            attachments,
-          );
+          try {
+            await cleanup();
+            await recorder.record({ stats: runStats(), error });
+            await recorder.attachTranscript(
+              transcriptInput,
+              output(),
+              attachments,
+            );
+          } finally {
+            finish();
+          }
         },
-        () => abort.abort(),
+        () => stop(CLIENT_LEFT),
       );
     } catch (err) {
-      console.error(err);
+      if (!signal.aborted) console.error(err);
       await cleanup();
       await recorder.record({ stats: runStats(), error: err });
-      await recorder.attachTranscript(transcriptInput, [], attachments);
+      await recorder.attachTranscript(transcriptInput, output(), attachments);
+      finish();
+      if (signal.aborted) return interruptedResponse();
       return errorResponse(
         "The server had an error while processing your request.",
         "api_error",
@@ -221,22 +254,19 @@ export async function POST(req: Request) {
   try {
     const result = await runtime.generate({
       messages,
-      abortSignal: req.signal,
+      abortSignal: signal,
       timeout: runTimeout(),
     });
     generated = true;
     await recorder.record({ stats: runStats() });
-    await recorder.attachTranscript(
-      transcriptInput,
-      result.steps.flatMap((step) => step.response.messages),
-      attachments,
-    );
+    await recorder.attachTranscript(transcriptInput, output(), attachments);
     return Response.json(toOpenAIChatCompletion(result, body.model));
   } catch (err) {
-    console.error(err);
+    if (!signal.aborted) console.error(err);
     if (!generated) {
       await recorder.record({ stats: runStats(), error: err });
-      await recorder.attachTranscript(transcriptInput, [], attachments);
+      await recorder.attachTranscript(transcriptInput, output(), attachments);
+      if (signal.aborted) return interruptedResponse();
     }
     return errorResponse(
       "The server had an error while processing your request.",
@@ -245,5 +275,6 @@ export async function POST(req: Request) {
     );
   } finally {
     await cleanup();
+    finish();
   }
 }

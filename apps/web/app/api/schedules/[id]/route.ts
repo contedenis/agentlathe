@@ -69,7 +69,9 @@ export async function PATCH(
         ...patch,
         ...trigger,
         nextRunAt,
-        ...(reactivated ? { consecutiveFailures: 0, pausedReason: null } : {}),
+        ...(reactivated
+          ? { consecutiveFailures: 0, failingSince: null, pausedReason: null }
+          : {}),
         updatedAt: new Date(),
       })
       .where(eq(schedules.id, id))

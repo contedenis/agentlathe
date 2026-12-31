@@ -99,7 +99,7 @@ CREATE TABLE "agent_run_calls" (
 	"duration_ms" integer,
 	"status" text DEFAULT 'ok' NOT NULL,
 	CONSTRAINT "agent_run_calls_kind_check" CHECK ("agent_run_calls"."kind" in ('tool','mcp','sub_agent','skill','memory','knowledge')),
-	CONSTRAINT "agent_run_calls_status_check" CHECK ("agent_run_calls"."status" in ('ok','error','denied'))
+	CONSTRAINT "agent_run_calls_status_check" CHECK ("agent_run_calls"."status" in ('ok','error','denied','interrupted'))
 );
 --> statement-breakpoint
 CREATE TABLE "agent_runs" (
@@ -130,7 +130,7 @@ CREATE TABLE "agent_runs" (
 	"error" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "agent_runs_source_check" CHECK ("agent_runs"."source" in ('dashboard','v1','mcp','schedule','chat','draft')),
-	CONSTRAINT "agent_runs_status_check" CHECK ("agent_runs"."status" in ('ok','error'))
+	CONSTRAINT "agent_runs_status_check" CHECK ("agent_runs"."status" in ('ok','error','interrupted'))
 );
 --> statement-breakpoint
 CREATE TABLE "agent_skills" (
@@ -497,6 +497,7 @@ CREATE TABLE "schedules" (
 	"is_active" boolean DEFAULT true NOT NULL,
 	"next_run_at" timestamp with time zone,
 	"consecutive_failures" integer DEFAULT 0 NOT NULL,
+	"failing_since" timestamp with time zone,
 	"paused_reason" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

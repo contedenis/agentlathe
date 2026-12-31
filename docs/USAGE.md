@@ -28,6 +28,7 @@ The `/api/*` routes the dashboard uses take the same session, so the `curl` exam
 - **👍/👎** under an answer tell the people who maintain the agent how it went; 👎 asks what went wrong, with an optional comment. Click the same thumb again to take it back. A 👎 lands in **Needs attention** on **Runs** until someone opens the run and clicks **Mark reviewed**.
 - **Attach** (📎) images, PDFs and text files; see [Attachments](#attachments).
 - Closing the page does not stop the agent: the reply is there when you come back. **Stop** does stop it.
+- An answer that was cut off, because you stopped it or the app restarted, says so and offers **Try again**. If the agent had already used a tool or another agent, it names them: trying again may repeat what they did. The agent also knows, in your next message, that it was cut and what it may have done already.
 - The agent sees you as your account: memory per subject is your own, a memory with a custom key is not used, and an agent memory is shared with everyone who talks to it.
 - If an agent is unpublished for you, its chats stay readable but you cannot write in them.
 
@@ -85,7 +86,9 @@ The agent page has four tabs: **Build**, **Settings**, **Evaluation** and **Conn
 
 One try shows whether a change goes in the right direction, not that it always works: a model can answer the same message differently each time. MCP and scheduled runs recorded before this feature kept no calls, so the draft asks before each one.
 
-A run may take up to 30 minutes (`RUN_TIMEOUT_SECONDS`), sub-agent calls included; past that it is stopped and recorded as failed. The wait for an approval does not count, and the time starts again after each one.
+A run may take up to 30 minutes (`RUN_TIMEOUT_SECONDS`), sub-agent calls included; past that it is stopped and recorded as failed. The wait for an approval does not count, and the time starts again after each one. It also fails when its model sends nothing for 5 minutes (`MODEL_SILENCE_SECONDS`; 10 where the answer is not streamed), without counting the time its tools take.
+
+A run cut from outside is **interrupted**, not failed: someone clicked **Stop** or closed the Playground, the client closed the connection, or the app restarted. Its page says why, and keeps the steps it had finished and the call it was making, which may have taken effect. It does not count as failed, is not judged on its own and does not go to **Needs attention**. Its tokens and cost leave out the step that was cut.
 
 ```bash
 curl -X POST http://localhost:3000/api/agents \
@@ -236,7 +239,7 @@ The message can carry variables, filled in for each run: `{{date}}` and `{{datet
 - **blocked** — a check before calling the model failed: the agent is inactive, `PROVIDER_API_KEY` is not set, or an MCP server the agent uses references an `AGENTLATHE_SECRET_*` variable that is not set.
 - **interrupted** — the app stopped while the run was in progress.
 
-There are no retries. After **5 failed or blocked runs in a row** the schedule pauses itself and says why; activating it again clears the count. Skipped and interrupted runs do not count.
+There are no retries. After **5 or more failed or blocked runs in a row, over at least 24 hours,** the schedule pauses itself and says why, so an outage of a few hours does not pause an hourly one; activating it again clears the count. Skipped and interrupted runs do not count.
 
 **Run now** starts a run immediately, whether or not the schedule is active, and does not move its next run; it is refused while another run of the same schedule is in progress.
 
@@ -375,8 +378,8 @@ Search is the same with or without the Postgres [pgvector](https://github.com/pg
 
 Three tables, deliberately separated:
 
-- **`agent_runs`** — one row per call: agent, source (`dashboard` / `v1` / `mcp` / `schedule` / `chat` / `draft`), status, `thread_id`, `subject_id`, model, duration, steps, tool calls, in, cached and out tokens, cost, approvals requested and granted, error. **No message content.**
-- **`agent_run_calls`** — one row per invocation inside a run: `kind` (`tool`, `mcp`, `sub_agent`, `skill`, `memory`, `knowledge`), name, duration, status (`ok` / `error` / `denied`). This is what makes "which tool is slow, which one keeps getting denied" answerable. A skill's script is a `skill` call under its tool name (`skill_…`); loading the skill's text is a `skill` call under the skill's name.
+- **`agent_runs`** — one row per call: agent, source (`dashboard` / `v1` / `mcp` / `schedule` / `chat` / `draft`), status (`ok` / `error` / `interrupted`), `thread_id`, `subject_id`, model, duration, steps, tool calls, in, cached and out tokens, cost, approvals requested and granted, error. **No message content.**
+- **`agent_run_calls`** — one row per invocation inside a run: `kind` (`tool`, `mcp`, `sub_agent`, `skill`, `memory`, `knowledge`), name, duration, status (`ok` / `error` / `denied` / `interrupted`). This is what makes "which tool is slow, which one keeps getting denied" answerable. A skill's script is a `skill` call under its tool name (`skill_…`); loading the skill's text is a `skill` call under the skill's name.
 - **`run_transcripts`** — the actual input and output messages, keyed 1:1 on the run.
 
 Each run also points at the **agent version** it ran with: a hash of the agent's behavior-relevant configuration (model, prompt, step limit, skills and their scripts, tools, MCP selections, sub-agents, memory settings, knowledge collections and their modes) taken when the run started. The run detail page shows its first 8 characters next to the duration, so two runs with the same short hash ran with the same configuration; clicking it opens that configuration: prompt, skills, tools, MCP selections, sub-agents, memory and knowledge. MCP auth headers are never part of it, and of a tool or server URL only scheme and host stay readable; the rest is stored as a short digest.

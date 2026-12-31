@@ -6,7 +6,7 @@ import { stopRuns, tick } from "./engine";
 const TICK_MS = 30 * 1000;
 const TICKS_PER_RETENTION_SWEEP = 20;
 const DRAIN_MS = 20 * 1000;
-const ABORT_SETTLE_MS = 2 * 1000;
+const ABORT_SETTLE_MS = 5 * 1000;
 
 function schedulerEnabled(value = process.env.SCHEDULER_ENABLED) {
   return !["false", "0"].includes((value ?? "").trim().toLowerCase());

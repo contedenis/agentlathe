@@ -282,6 +282,17 @@ export default async function RunDetailPage({
         </Alert>
       )}
 
+      {run.status === "interrupted" && (
+        <Alert className="lg:shrink-0">
+          <TriangleAlertIcon />
+          <AlertTitle>This run was interrupted</AlertTitle>
+          <AlertDescription>
+            {run.error} It is not counted as failed. What the step in progress
+            used is not in its tokens or cost.
+          </AlertDescription>
+        </Alert>
+      )}
+
       {(run.mcpFailures?.length ?? 0) > 0 && (
         <Alert className="lg:shrink-0">
           <TriangleAlertIcon />

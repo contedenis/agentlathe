@@ -16,6 +16,7 @@ import {
   loadActiveAgent,
 } from "@agentlathe/runner";
 import { and, eq, inArray, lt, lte, max, sql } from "drizzle-orm";
+import { startRun, stopActiveRuns } from "../active-runs";
 import { createLimiter } from "../limiter";
 import { createRecorder } from "../run-recorder";
 import { nextOccurrence, renderInput, type ScheduleTrigger } from "./calendar";
@@ -24,6 +25,7 @@ export const MISSED_GRACE_MS = 2 * 60 * 1000;
 export const HEARTBEAT_MS = 30 * 1000;
 export const STALE_AFTER_MS = 3 * 60 * 1000;
 export const MAX_CONSECUTIVE_FAILURES = 5;
+const MIN_HOURS_FAILING = 24;
 const CONCURRENCY = 3;
 const CLAIM_BATCH = 50;
 
@@ -43,45 +45,32 @@ type Claim = {
 
 export type Execution = { occurrenceId: string; done: Promise<void> };
 
-type RunRegistry = {
-  abort: AbortController;
-  inFlight: Map<string, Promise<void>>;
-};
-
 // On globalThis: the instrumentation hook and the route handlers are separate bundles, each with its own copy of this module.
-function runRegistry(): RunRegistry {
-  const state = globalThis as { __agentlatheRuns?: RunRegistry };
-  state.__agentlatheRuns ??= {
-    abort: new AbortController(),
-    inFlight: new Map(),
-  };
-  return state.__agentlatheRuns;
+function occurrencesInFlight(): Set<string> {
+  const state = globalThis as { __agentlatheOccurrences?: Set<string> };
+  state.__agentlatheOccurrences ??= new Set();
+  return state.__agentlatheOccurrences;
 }
 
 function start(claim: Claim): Execution {
-  const { abort, inFlight } = runRegistry();
-  const done = dispatch(claim, abort.signal);
-  inFlight.set(claim.occurrenceId, done);
-  void done.finally(() => inFlight.delete(claim.occurrenceId));
+  const inFlight = occurrencesInFlight();
+  const run = startRun();
+  inFlight.add(claim.occurrenceId);
+  const done = dispatch(claim, run?.signal ?? AbortSignal.abort()).finally(
+    () => {
+      inFlight.delete(claim.occurrenceId);
+      run?.finish();
+    },
+  );
   return { occurrenceId: claim.occurrenceId, done };
-}
-
-function settledWithin(promises: Promise<unknown>[], ms: number) {
-  return Promise.race([
-    Promise.allSettled(promises).then(() => true),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms)),
-  ]);
 }
 
 export async function stopRuns(
   drainMs: number,
   abortSettleMs: number,
 ): Promise<void> {
-  const { abort, inFlight } = runRegistry();
-  if (await settledWithin([...inFlight.values()], drainMs)) return;
-  abort.abort();
-  await settledWithin([...inFlight.values()], abortSettleMs);
-  await markInterrupted([...inFlight.keys()]).catch((err) =>
+  await stopActiveRuns(drainMs, abortSettleMs);
+  await markInterrupted([...occurrencesInFlight()]).catch((err) =>
     console.error("marking interrupted runs failed", err),
   );
 }
@@ -149,16 +138,22 @@ function preflight(
   return null;
 }
 
-function failureAccounting(failed: boolean) {
+function failureAccounting(failed: boolean, next?: Date) {
   const failures = sql`${schedules.consecutiveFailures} + 1`;
-  const pauses = sql`${failures} >= ${MAX_CONSECUTIVE_FAILURES}`;
+  const since = sql`coalesce(${schedules.failingSince}, now())`;
+  const pauses = sql`${failures} >= ${MAX_CONSECUTIVE_FAILURES} and ${since} <= now() - make_interval(hours => ${MIN_HOURS_FAILING})`;
+  const nextRunAt = next
+    ? sql`${next.toISOString()}::timestamptz`
+    : schedules.nextRunAt;
   return failed
     ? {
+        nextRunAt: sql`case when ${pauses} then null else ${nextRunAt} end`,
         consecutiveFailures: failures,
+        failingSince: since,
         isActive: sql`case when ${pauses} then false else ${schedules.isActive} end`,
-        pausedReason: sql`case when ${pauses} then ${`Paused after ${MAX_CONSECUTIVE_FAILURES} consecutive failures.`} else ${schedules.pausedReason} end`,
+        pausedReason: sql`case when ${pauses} then 'Paused after ' || (${failures}) || ' consecutive failures.' else ${schedules.pausedReason} end`,
       }
-    : { consecutiveFailures: 0 };
+    : { consecutiveFailures: 0, failingSince: null };
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -334,7 +329,9 @@ async function claimDue(): Promise<Claim[]> {
         .set({
           nextRunAt: next,
           updatedAt: sql`now()`,
-          ...(status === "blocked_preflight" ? failureAccounting(true) : {}),
+          ...(status === "blocked_preflight"
+            ? failureAccounting(true, next)
+            : {}),
         })
         .where(eq(schedules.id, schedule.id));
 
@@ -418,15 +415,18 @@ async function execute(claim: Claim, signal: AbortSignal): Promise<Outcome> {
     source: "schedule",
     scheduleId: claim.scheduleId,
     subjectId: claim.subjectId,
+    signal,
   });
   let stats: AgentRunStats | undefined;
+  let partial: unknown[] = [];
   try {
     const { output } = await generateWithApprovals(agent, message, {
       abortSignal: signal,
       headlessApproval: buildScheduledToolApproval,
       run: { subjectId: claim.subjectId, memoryKey: claim.memoryKey },
-      onStats: (runStats) => {
+      onStats: (runStats, runOutput) => {
         stats = runStats;
+        partial = runOutput;
       },
     });
     const runId = await recorder.record({ stats });
@@ -437,10 +437,13 @@ async function execute(claim: Claim, signal: AbortSignal): Promise<Outcome> {
     return { status: "succeeded", reason: null, runId };
   } catch (err) {
     const runId = await recorder.record({ stats, error: err });
-    await recorder.attachTranscript([{ role: "user", content: message }], []);
+    await recorder.attachTranscript(
+      [{ role: "user", content: message }],
+      partial,
+    );
     return {
       status: signal.aborted ? "interrupted" : "failed",
-      reason: errorMessage(err),
+      reason: errorMessage(signal.aborted ? signal.reason : err),
       runId,
     };
   }

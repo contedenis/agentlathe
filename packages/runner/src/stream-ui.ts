@@ -13,11 +13,21 @@ import type { AgentRow } from "./loaders";
 import { type AgentRunStats, deniedApprovalCalls } from "./recording";
 import type { Replay } from "./replay";
 import { buildAgentRuntime } from "./runtime";
-import { closeUnfinishedTools } from "./unfinished-tools";
+import {
+  closeUnfinishedOutput,
+  closeUnfinishedTools,
+  isUnfinishedTool,
+  UNFINISHED_TOOL,
+} from "./unfinished-tools";
 
 export type ToolActivity = { kind: string; name?: string };
 
-export type ToolActivityState = "running" | "done" | "error" | "denied";
+export type ToolActivityState =
+  | "running"
+  | "done"
+  | "error"
+  | "denied"
+  | "interrupted";
 
 export type AgentUIMessage = UIMessage<
   unknown,
@@ -30,6 +40,7 @@ export type AgentUIMessage = UIMessage<
 type AgentUIMessageChunk = InferUIMessageChunk<AgentUIMessage>;
 
 const TOOL_FAILED = "The tool did not work.";
+const INTERRUPTED = "The run was interrupted before it finished.";
 
 function hideWorkingMaterial(
   gated: Set<string>,
@@ -88,6 +99,9 @@ function hideWorkingMaterial(
         case "tool-output-available":
         case "tool-output-error": {
           const call = calls.get(chunk.toolCallId);
+          const unfinished =
+            chunk.type === "tool-output-error" &&
+            isUnfinishedTool(chunk.errorText);
           if (call && !call.gated) {
             if (chunk.type === "tool-output-available" && chunk.preliminary)
               return;
@@ -95,13 +109,20 @@ function hideWorkingMaterial(
               activity(
                 chunk.toolCallId,
                 call.activity ?? describe(call.toolName, undefined),
-                chunk.type === "tool-output-error" ? "error" : "done",
+                unfinished
+                  ? "interrupted"
+                  : chunk.type === "tool-output-error"
+                    ? "error"
+                    : "done",
               ),
             );
             return;
           }
           if (chunk.type === "tool-output-error")
-            controller.enqueue({ ...chunk, errorText: TOOL_FAILED });
+            controller.enqueue({
+              ...chunk,
+              errorText: unfinished ? UNFINISHED_TOOL : TOOL_FAILED,
+            });
           else if (!chunk.preliminary)
             controller.enqueue({ ...chunk, output: null });
           return;
@@ -200,7 +221,9 @@ export async function streamAgentForUI(
             },
             durationMs: Date.now() - startedAt,
             error:
-              streamError ?? (timeout.aborted ? timeout.reason : undefined),
+              streamError ??
+              (timeout.aborted ? timeout.reason : undefined) ??
+              (event.isAborted ? abortSignal?.reason : undefined),
           });
           resolveRunId(typeof recorded === "string" ? recorded : null);
           // An approval continuation extends the last request message in place: it is this run's output.
@@ -209,7 +232,7 @@ export async function streamAgentForUI(
             : messages.length;
           await onTranscript?.(
             messages.slice(0, kept),
-            event.messages.slice(kept),
+            closeUnfinishedOutput(event.messages.slice(kept)),
           );
         } finally {
           resolveRunId(null);
@@ -270,6 +293,8 @@ export async function streamAgentForUI(
             type: "error",
             errorText: "The run exceeded its time limit.",
           });
+        else if (abortSignal?.aborted)
+          writer.write({ type: "error", errorText: INTERRUPTED });
       },
       onError: () => "An error occurred.",
     });

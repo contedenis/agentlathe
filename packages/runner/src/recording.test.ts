@@ -27,6 +27,7 @@ import {
   emptyRunStats,
 } from "./recording";
 import type { ToolKind } from "./tools";
+import { UNFINISHED_TOOL } from "./unfinished-tools";
 import { resolveAgentVersion } from "./versions";
 
 describe("describeCall", () => {
@@ -197,6 +198,19 @@ describe("createRunStatsCollector — one producer for every transport", () => {
     });
 
     expect(collector.snapshot().approvalsRequested).toBe(1);
+  });
+
+  it("a call cut with its run records status interrupted", () => {
+    const collector = createRunStatsCollector(toolKinds);
+    const event = executionEnd("fetch_data", { type: "tool-error" });
+    hooksOf(collector).onToolExecutionEnd({
+      ...event,
+      toolOutput: { ...event.toolOutput, error: new Error(UNFINISHED_TOOL) },
+    });
+
+    expect(collector.snapshot().calls[0]).toMatchObject({
+      status: "interrupted",
+    });
   });
 
   it("snapshot returns a copy: later events do not mutate earlier snapshots", () => {
@@ -470,6 +484,43 @@ describe("createRunRecorder — the single writer of the run record", () => {
     expect(recordAgentRun).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ status: "error", error: "weird throw" }),
+    );
+  });
+
+  it("records a run its signal cut as interrupted, with the reason it was cut for, and does not have it judged", async () => {
+    vi.mocked(saveRunTranscript).mockResolvedValue(true);
+    const stop = new AbortController();
+    const onTranscriptSaved = vi.fn();
+    const recorder = createRunRecorder({
+      agent: agentRow(),
+      source: "chat",
+      signal: stop.signal,
+      onTranscriptSaved,
+    });
+    stop.abort(new Error("Stopped from the chat."));
+    await recorder.record({ error: new Error("AbortError") });
+    await recorder.attachTranscript([], []);
+
+    expect(recordAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "interrupted",
+        error: "Stopped from the chat.",
+      }),
+    );
+    expect(saveRunTranscript).toHaveBeenCalledTimes(1);
+    expect(onTranscriptSaved).not.toHaveBeenCalled();
+  });
+
+  it("a run that finished stays ok even if its client left right after", async () => {
+    const recorder = createRunRecorder({
+      agent: agentRow(),
+      source: "v1",
+      signal: AbortSignal.abort(new Error("The client closed the connection.")),
+    });
+    await recorder.record({});
+
+    expect(recordAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "ok", error: null }),
     );
   });
 

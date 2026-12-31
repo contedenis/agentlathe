@@ -165,7 +165,7 @@ export default async function MetricsPage({
             <Stat
               label="Runs"
               value={fmt(totals.runs)}
-              sub={`${Math.round((totals.errors / totals.runs) * 100)}% failed`}
+              sub={`${Math.round((totals.errors / totals.runs) * 100)}% failed${totals.interrupted > 0 ? ` · ${fmt(totals.interrupted)} interrupted` : ""}`}
             />
             <Stat
               label="Latency"

@@ -6,6 +6,7 @@ import {
   type UIMessage,
 } from "@agentlathe/runner";
 import { z } from "zod";
+import { PLAYGROUND_LEFT, RESTARTING, startRun } from "@/lib/active-runs";
 import { applyDraft, getDraftState } from "@/lib/agent-drafts";
 import { isUuid, parseBody } from "@/lib/api-helpers";
 import { blobShaFrom } from "@/lib/attachment-policy";
@@ -62,6 +63,8 @@ export async function POST(
 
   const agent = applyDraft(published, state.published, state.draft);
   const threadId = parsed.data.threadId ?? crypto.randomUUID();
+  const active = startRun({ signal: req.signal, reason: PLAYGROUND_LEFT });
+  if (!active) return fail(RESTARTING, 503);
   const recorder = createRecorder({
     agent,
     source: "draft",
@@ -69,20 +72,23 @@ export async function POST(
     subjectId: run.subjectId,
     userId: user?.id ?? null,
     replayOfRunId: id,
+    signal: active.signal,
   });
   const messages = [...turn.conversation, ...paused];
 
   try {
     const response = await streamAgentForUI(agent, messages, {
       onTranscript: (input, output) =>
-        recorder.attachTranscript(
-          input,
-          output,
-          fileParts(input).flatMap((part) => {
-            const sha256 = blobShaFrom(part.url);
-            return sha256 ? [{ sha256 }] : [];
-          }),
-        ),
+        recorder
+          .attachTranscript(
+            input,
+            output,
+            fileParts(input).flatMap((part) => {
+              const sha256 = blobShaFrom(part.url);
+              return sha256 ? [{ sha256 }] : [];
+            }),
+          )
+          .finally(active.finish),
       prepareMessages: async (messages) => {
         if (fileParts(messages).length === 0) return messages;
         const modalities = await getInputModalities(agent.model);
@@ -92,7 +98,7 @@ export async function POST(
               remoteImages: true,
             });
       },
-      abortSignal: req.signal,
+      abortSignal: active.signal,
       onRunEnd: (outcome) => recorder.record(outcome),
       run: {
         subjectId: run.subjectId,
@@ -106,6 +112,7 @@ export async function POST(
     headers.set("x-thread-id", threadId);
     return new Response(response.body, { status: response.status, headers });
   } catch (err) {
+    active.finish();
     console.error(err);
     return fail("The server had an error while processing your request.", 500);
   }

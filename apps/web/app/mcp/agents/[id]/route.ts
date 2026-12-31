@@ -9,6 +9,12 @@ import {
   type RunContext,
 } from "@agentlathe/runner";
 import {
+  type ActiveRun,
+  CLIENT_LEFT,
+  RESTARTING,
+  startRun,
+} from "@/lib/active-runs";
+import {
   type ApiCaller,
   callerSubject,
   canUseAgent,
@@ -76,21 +82,19 @@ function streamAgentCall(
   {
     canElicit,
     progressToken,
-    signal,
+    active,
     run,
     caller,
   }: {
     canElicit: boolean;
     progressToken?: unknown;
-    signal: AbortSignal;
+    active: ActiveRun;
     run: RunContext;
     caller: ApiCaller;
   },
 ) {
   const encoder = new TextEncoder();
-  const abort = new AbortController();
-  if (signal.aborted) abort.abort();
-  else signal.addEventListener("abort", () => abort.abort(), { once: true });
+  const { signal } = active;
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -146,15 +150,18 @@ function streamAgentCall(
         subjectId: run.subjectId,
         userId: caller.userId,
         apiKeyId: caller.apiKeyId,
+        signal,
       });
       let stats: AgentRunStats | undefined;
+      let partial: unknown[] = [];
       try {
         const { text, output } = await generateWithApprovals(agent, message, {
           askApproval: canElicit ? askApproval : undefined,
           onProgress,
-          abortSignal: abort.signal,
-          onStats: (runStats) => {
+          abortSignal: signal,
+          onStats: (runStats, runOutput) => {
             stats = runStats;
+            partial = runOutput;
           },
           run,
         });
@@ -165,28 +172,31 @@ function streamAgentCall(
         );
         send(rpcResult(clientRequestId, toolResult(text)));
       } catch (err) {
-        console.error(err);
+        if (!signal.aborted) console.error(err);
         await recorder.record({ stats, error: err });
         await recorder.attachTranscript(
           [{ role: "user", content: message }],
-          [],
+          partial,
         );
         send(
           rpcResult(
             clientRequestId,
             toolResult(
-              `The agent failed: ${err instanceof Error ? err.message : "unknown error"}`,
+              signal.aborted
+                ? "The run was interrupted before it finished. Some of its actions may have taken effect."
+                : `The agent failed: ${err instanceof Error ? err.message : "unknown error"}`,
               true,
             ),
           ),
         );
       }
+      active.finish();
       try {
         controller.close();
       } catch {}
     },
     cancel() {
-      abort.abort();
+      active.stop(CLIENT_LEFT);
     },
   });
 
@@ -322,12 +332,19 @@ export async function POST(
     if (!memoryKey.ok)
       return Response.json(rpcError(message.id, -32602, memoryKey.error));
 
+    const active = startRun({ signal: req.signal, reason: CLIENT_LEFT });
+    if (!active)
+      return Response.json(rpcError(message.id, -32000, RESTARTING), {
+        status: 503,
+        headers: { "retry-after": "5" },
+      });
+
     return streamAgentCall(message.id, agent, args.message, {
       canElicit: broker.canElicit(sessionId),
       progressToken: (
         message.params?._meta as Record<string, unknown> | undefined
       )?.progressToken,
-      signal: req.signal,
+      active,
       run: {
         subjectId: callerSubject(caller, subject.value),
         memoryKey: memoryKey.value,

@@ -148,6 +148,7 @@ function chunkFrame(chunk: unknown): string {
 
 const GENERIC_ERROR = "The server had an error while processing your request.";
 const TIMEOUT_ERROR = "The run exceeded its time limit.";
+const INTERRUPTED_ERROR = "The run was interrupted before it finished.";
 
 function errorFrame(message: string): {
   error: { message: string; type: string };
@@ -235,17 +236,18 @@ export function toOpenAIChatCompletionStream<TOOLS extends ToolSet>(
       let streamError: unknown;
       try {
         for await (const part of fullStream) {
-          const timedOut = part.type === "abort" && isTimeout(part.reason);
+          const aborted =
+            part.type !== "abort"
+              ? undefined
+              : isTimeout(part.reason)
+                ? TIMEOUT_ERROR
+                : INTERRUPTED_ERROR;
           const failure =
-            part.type === "error"
-              ? part.error
-              : timedOut
-                ? new Error(TIMEOUT_ERROR)
-                : undefined;
+            part.type === "error" ? part.error : aborted && new Error(aborted);
           if (failure !== undefined) {
-            emit(errorFrame(timedOut ? TIMEOUT_ERROR : GENERIC_ERROR));
             errored = true;
             streamError = failure;
+            emit(errorFrame(aborted ?? GENERIC_ERROR));
             break;
           }
           switch (part.type) {
@@ -348,7 +350,7 @@ export function toOpenAIChatCompletionStream<TOOLS extends ToolSet>(
           emit(errorFrame(GENERIC_ERROR));
         } catch {}
         errored = true;
-        streamError = err;
+        streamError ??= err;
       } finally {
         stopHeartbeat();
         try {
@@ -361,7 +363,7 @@ export function toOpenAIChatCompletionStream<TOOLS extends ToolSet>(
     async cancel() {
       stopHeartbeat();
       onCancel?.();
-      await runDone({ errored: false });
+      await runDone({ errored: true, error: new Error(INTERRUPTED_ERROR) });
     },
   });
 

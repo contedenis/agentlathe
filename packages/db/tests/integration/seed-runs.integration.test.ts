@@ -10,14 +10,17 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { RUN_EVALUATION_STATUSES } from "../../src/constants";
 import * as schema from "../../src/schema";
-import { AGENT_RUN_CALL_KINDS, AGENT_RUN_SOURCES } from "../../src/schema";
+import {
+  AGENT_RUN_CALL_KINDS,
+  AGENT_RUN_SOURCES,
+  AGENT_RUN_STATUSES,
+} from "../../src/schema";
 
 const migrationsFolder = fileURLToPath(
   new URL("../../drizzle", import.meta.url),
 );
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SEED_RUN_DAYS = 5;
-const LEGAL_STATUSES = ["ok", "error"];
 
 let container: StartedPostgreSqlContainer;
 let pool: Pool;
@@ -65,7 +68,8 @@ describe("seedRuns (requires Docker)", () => {
     for (const run of runs) {
       expect(activeAgentIds.has(run.agentId)).toBe(true);
       expect(AGENT_RUN_SOURCES).toContain(run.source);
-      expect(LEGAL_STATUSES).toContain(run.status);
+      expect(AGENT_RUN_STATUSES).toContain(run.status);
+      expect(run.error === null).toBe(run.status === "ok");
       if (run.source === "dashboard") expect(run.subjectId).toBeNull();
       expect(run.createdAt.getTime()).toBeLessThanOrEqual(Date.now());
       expect(run.createdAt.getTime()).toBeGreaterThanOrEqual(

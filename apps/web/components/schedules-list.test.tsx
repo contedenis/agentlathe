@@ -31,6 +31,7 @@ const row = (overrides: Partial<ScheduleListRow>): ScheduleListRow => ({
   isActive: true,
   nextRunAt: new Date("2026-10-19T09:00:00Z"),
   consecutiveFailures: 0,
+  failingSince: null,
   pausedReason: null,
   createdAt: new Date("2026-10-01T00:00:00Z"),
   updatedAt: new Date("2026-10-01T00:00:00Z"),

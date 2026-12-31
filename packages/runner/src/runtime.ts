@@ -59,6 +59,7 @@ import { type Replay, replayTools } from "./replay";
 import { runScript } from "./sandbox";
 import { type TestCalls, testTools } from "./test-calls";
 import { buildTools, type ToolKind, toolMark } from "./tools";
+import { stopWithRun } from "./unfinished-tools";
 
 const BUILTIN_KINDS: Record<(typeof RESERVED_TOOL_NAMES)[number], ToolKind> = {
   load_skill: "skill",
@@ -287,7 +288,7 @@ async function assembleRuntime(
   const tested =
     ctx.testing &&
     testTools(ctx.testing, toolset, toolKinds, toolMark, ctx.depth > 0);
-  const tools = replayed?.tools ?? tested ?? toolset;
+  const tools = stopWithRun(replayed?.tools ?? tested ?? toolset, toolKinds);
 
   const answerFormat = options?.answerFormat;
   const systemPrompt = buildSystemPrompt(
@@ -323,6 +324,7 @@ async function assembleRuntime(
       approvalToolNames,
       // Own steps only: a step cap must mean the same here as in the SDK's stepCountIs.
       ownSteps: (): number => collector.snapshot().steps,
+      output: collector.output,
       stats: (): AgentRunStats => {
         const snapshot = collector.snapshot();
         snapshot.mcpFailures = [

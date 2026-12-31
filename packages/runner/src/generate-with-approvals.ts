@@ -9,6 +9,7 @@ import { runTimeout } from "./helpers";
 import type { AgentRow } from "./loaders";
 import { type AgentRunStats, describeCall } from "./recording";
 import { buildAgentRuntime } from "./runtime";
+import { orAborted } from "./unfinished-tools";
 
 export type PendingApproval = {
   approvalId: string;
@@ -30,7 +31,7 @@ export async function generateWithApprovals(
     onProgress?: (progress: AgentProgress) => void;
     maxRounds?: number;
     abortSignal?: AbortSignal;
-    onStats?: (stats: AgentRunStats) => void;
+    onStats?: (stats: AgentRunStats, output: ModelMessage[]) => void;
     run?: RunContext;
   } = {},
 ): Promise<{ text: string; output: ModelMessage[]; stats: AgentRunStats }> {
@@ -55,6 +56,7 @@ export async function generateWithApprovals(
     cleanup,
     stats,
     ownSteps,
+    output: outputSince,
     toolKinds,
   } = await buildAgentRuntime(agent, {
     buildApproval,
@@ -64,6 +66,8 @@ export async function generateWithApprovals(
 
   let messages: ModelMessage[] = [{ role: "user", content: message }];
   const output: ModelMessage[] = [];
+  let unsentDenials: ModelMessage[] = [];
+  let finished = false;
   const denied = new Set<string>();
   const deniedCalls: AgentRunStats["calls"] = [];
   let approvalsGranted = 0;
@@ -91,12 +95,15 @@ export async function generateWithApprovals(
       });
       stepsUsed = ownSteps();
       output.push(...result.responseMessages);
+      unsentDenials = [];
 
       const requests = result.content
         .filter((part) => part.type === "tool-approval-request")
         .filter((part) => !part.isAutomatic);
-      if (requests.length === 0)
+      if (requests.length === 0) {
+        finished = true;
         return { text: result.text, output, stats: finalStats() };
+      }
 
       const decisions = await Promise.all(
         requests.map(async (request) => {
@@ -106,11 +113,14 @@ export async function generateWithApprovals(
           const approved =
             !alreadyDenied &&
             askApproval !== undefined &&
-            (await askApproval({
-              approvalId: request.approvalId,
-              toolName,
-              input,
-            }));
+            (await orAborted(
+              askApproval({
+                approvalId: request.approvalId,
+                toolName,
+                input,
+              }),
+              abortSignal,
+            ));
           if (approved) approvalsGranted += 1;
           else {
             denied.add(toolName);
@@ -128,6 +138,20 @@ export async function generateWithApprovals(
         }),
       );
 
+      const refused = requests.filter((_, index) => !decisions[index].approved);
+      if (refused.length > 0)
+        unsentDenials = [
+          {
+            role: "tool",
+            content: refused.map(({ toolCall }) => ({
+              type: "tool-result",
+              toolCallId: toolCall.toolCallId,
+              toolName: toolCall.toolName,
+              output: { type: "execution-denied" },
+            })),
+          },
+        ];
+
       messages = [
         ...messages,
         ...result.responseMessages,
@@ -137,7 +161,12 @@ export async function generateWithApprovals(
   } finally {
     await cleanup();
     // The only exit for a caller that must record a failed run: throwing paths never return.
-    onStats?.(finalStats());
+    onStats?.(
+      finalStats(),
+      finished
+        ? output
+        : [...output, ...unsentDenials, ...outputSince(stepsUsed)],
+    );
   }
 
   throw new Error(

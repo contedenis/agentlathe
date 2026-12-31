@@ -150,7 +150,7 @@ function hasCountedEvaluation(condition: SQL) {
 const evaluationFilterCondition: Record<EvaluationFilter, SQL> = {
   needs_review: sql`${notDraftRun} and ${hasCountedEvaluation(unreviewedNeedsReview)}`,
   failed: hasCountedEvaluation(sql`${effectiveVerdict} = 'fail'`),
-  not_evaluated: sql`${notDraftRun} and exists (
+  not_evaluated: sql`${notDraftRun} and ${agentRuns.status} <> 'interrupted' and exists (
     select 1 from ${runTranscripts} where ${runTranscripts.runId} = ${agentRuns.id}
   ) and exists (
     select 1 from ${agentCriteria}

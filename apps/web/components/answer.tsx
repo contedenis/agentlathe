@@ -16,9 +16,11 @@ export function isPending(part: AnswerMessagePart) {
 function AnswerPart({
   part,
   note,
+  running,
 }: {
   part: AnswerMessagePart;
   note?: string;
+  running?: boolean;
 }) {
   if (part.type === "text") return <Response>{part.text}</Response>;
   if (part.type === "reasoning")
@@ -36,7 +38,7 @@ function AnswerPart({
   if (!isToolUIPart(part) || isPending(part)) return null;
   return (
     <div className="flex flex-col gap-1">
-      <ToolCallDisplay part={part} />
+      <ToolCallDisplay part={part} running={running} />
       {note && <p className="-mt-3 text-xs text-muted-foreground">{note}</p>}
     </div>
   );
@@ -45,9 +47,11 @@ function AnswerPart({
 export function Answer({
   messages,
   noteFor,
+  running,
 }: {
   messages: UIMessage[];
   noteFor?: (part: AnswerMessagePart) => string | undefined;
+  running?: boolean;
 }) {
   return messages.flatMap((message) =>
     message.parts
@@ -57,6 +61,7 @@ export function Answer({
           key={isToolUIPart(part) ? part.toolCallId : `${message.id}-${index}`}
           part={part}
           note={noteFor?.(part)}
+          running={running}
         />
       )),
   );

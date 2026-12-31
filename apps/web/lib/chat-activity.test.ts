@@ -1,13 +1,16 @@
-import type { UIMessage } from "@agentlathe/runner/chat-ui";
+import { type UIMessage, UNFINISHED_TOOL } from "@agentlathe/runner/chat-ui";
 import { describe, expect, it } from "vitest";
 import {
   activitySummary,
   activityText,
   applyApprovalAnswers,
   type DescribeTool,
+  interruptionCause,
+  markInterrupted,
   messagesForClient,
   messagesToStore,
   userMessageFromClient,
+  withInterruptionNotes,
 } from "./chat-activity";
 
 const describeTool: DescribeTool = (toolName, input) =>
@@ -99,6 +102,65 @@ describe("messagesToStore", () => {
         (part) => (part as { data: { state: string } }).data.state,
       ),
     ).toEqual(["error", "denied"]);
+  });
+});
+
+describe("an interrupted answer", () => {
+  const cut = {
+    ...gated,
+    state: "output-error",
+    errorText: UNFINISHED_TOOL,
+  };
+
+  it("tells an action that was cut from one that failed", () => {
+    const [stored] = messagesToStore([assistant([cut])], describeTool);
+    expect(stored.parts[0]).toMatchObject({ data: { state: "interrupted" } });
+  });
+
+  it("is marked, and the model reads in the next turn what may have taken effect", () => {
+    const [marked] = markInterrupted(
+      messagesToStore(
+        [assistant([{ type: "text", text: "Creating it" }, cut])],
+        describeTool,
+      ),
+      "restart",
+    );
+    expect(interruptionCause(marked)).toBe("restart");
+
+    const [read] = withInterruptionNotes([marked]);
+    expect(read.parts.at(-1)).toMatchObject({
+      type: "text",
+      text: expect.stringMatching(
+        /the server restarted.*Pretty create_ticket.*may have taken effect/,
+      ),
+    });
+  });
+
+  it("is kept even when nothing had been written yet", () => {
+    const marked = markInterrupted([], "person");
+    expect(marked).toHaveLength(1);
+    expect(marked[0].role).toBe("assistant");
+  });
+
+  it("is not marked while an approval can still be answered", () => {
+    const paused = [assistant([gated])];
+    expect(markInterrupted(paused, "person")).toEqual(paused);
+  });
+
+  it("shows an approved call as under way until the run says how it ended", () => {
+    const [shown] = messagesForClient(
+      [
+        assistant([
+          {
+            ...gated,
+            state: "approval-responded",
+            approval: { id: "approval-1", approved: true },
+          },
+        ]),
+      ],
+      describeTool,
+    );
+    expect(shown.parts[0]).toMatchObject({ data: { state: "running" } });
   });
 });
 
