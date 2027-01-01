@@ -194,6 +194,7 @@ function CriterionForm({
   previewRunId,
   questionRef,
   onOpenChange,
+  onSaved,
 }: {
   agentId: string;
   criterion: AgentCriterion | null | undefined;
@@ -202,6 +203,7 @@ function CriterionForm({
   previewRunId: string | null;
   questionRef: RefObject<HTMLTextAreaElement | null>;
   onOpenChange: (open: boolean) => void;
+  onSaved?: () => void;
 }) {
   const router = useRouter();
   const [values, setValues] = useState(() =>
@@ -261,11 +263,11 @@ function CriterionForm({
         });
         toast.success("Criterion created.");
       }
+      onSaved?.();
       onOpenChange(false);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error.");
-    } finally {
       setPending(false);
     }
   }
@@ -451,6 +453,7 @@ export function CriterionDialog({
   prefill,
   draft,
   previewRunId,
+  onSaved,
 }: {
   agentId: string;
   open: boolean;
@@ -459,6 +462,7 @@ export function CriterionDialog({
   prefill?: CriterionPrefill | null;
   draft?: CriterionDraft | null;
   previewRunId?: string | null;
+  onSaved?: () => void;
 }) {
   const questionRef = useRef<HTMLTextAreaElement | null>(null);
   return (
@@ -481,6 +485,7 @@ export function CriterionDialog({
           previewRunId={previewRunId ?? criterion?.sourceRunId ?? null}
           questionRef={questionRef}
           onOpenChange={onOpenChange}
+          onSaved={onSaved}
         />
       </DialogContent>
     </Dialog>

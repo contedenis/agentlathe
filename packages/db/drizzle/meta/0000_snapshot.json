@@ -3133,7 +3133,13 @@
           "name": "read_only",
           "type": "boolean",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -3163,7 +3169,12 @@
       },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "mcp_tool_marks_value_check": {
+          "name": "mcp_tool_marks_value_check",
+          "value": "\"mcp_tool_marks\".\"read_only\" is not null or \"mcp_tool_marks\".\"description\" is not null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.memory_compactions": {
@@ -5221,7 +5232,7 @@
           "name": "output",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "memory": {
           "name": "memory",
@@ -5347,11 +5358,15 @@
       "checkConstraints": {
         "test_cases_kind_check": {
           "name": "test_cases_kind_check",
-          "value": "\"test_cases\".\"kind\" in ('failure','good')"
+          "value": "\"test_cases\".\"kind\" in ('failure','good','written')"
         },
         "test_cases_question_check": {
           "name": "test_cases_question_check",
           "value": "(\"test_cases\".\"kind\" = 'good') = (\"test_cases\".\"question\" is null)"
+        },
+        "test_cases_output_check": {
+          "name": "test_cases_output_check",
+          "value": "(\"test_cases\".\"kind\" = 'written') = (\"test_cases\".\"output\" is null)"
         }
       },
       "isRLSEnabled": false
@@ -5423,6 +5438,12 @@
         "output_tokens": {
           "name": "output_tokens",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cost_usd": {
+          "name": "cost_usd",
+          "type": "double precision",
           "primaryKey": false,
           "notNull": false
         },

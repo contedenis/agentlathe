@@ -223,6 +223,14 @@ describe("estimateCostUsd", () => {
 
     expect(estimateCostUsd(models, "openai/gpt-4o", used(0, 0))).toBe(0);
   });
+
+  it("never counts more cached input than there was", async () => {
+    const { estimateCostUsd } = await freshModule();
+
+    expect(
+      estimateCostUsd(models, "openai/gpt-4o", used(1000, 500, 9000)),
+    ).toBe(estimateCostUsd(models, "openai/gpt-4o", used(1000, 500, 1000)));
+  });
 });
 
 describe("costUsd", () => {
@@ -241,6 +249,7 @@ describe("costUsd", () => {
     unreportedInputTokens: unreported,
     unreportedCachedInputTokens: 0,
     unreportedOutputTokens: 0,
+    unmeasuredRuns: 0,
   });
 
   it("takes what the provider reported, and estimates only the runs without it", async () => {
@@ -274,6 +283,21 @@ describe("costUsd", () => {
     expect(isCostPartial(models, "unlisted", mixed)).toBe(true);
     expect(isCostPartial(models, "known", mixed)).toBe(false);
     expect(isCostPartial(models, "unlisted", costs(0.7, 0))).toBe(false);
+  });
+
+  it("does not take a run whose usage never came for a free one", async () => {
+    const { costSource, costUsd, isCostPartial } = await freshModule();
+    const nothing = { ...costs(null, 0), unmeasuredRuns: 1 };
+    const some = { ...costs(0.7, 0), unmeasuredRuns: 1 };
+
+    expect(costUsd(models, "known", costs(null, 0))).toBe(0);
+    expect(costUsd(models, "known", nothing)).toBeNull();
+    expect(isCostPartial(models, "known", nothing)).toBe(false);
+    expect(costUsd(models, "known", some)).toBeCloseTo(0.7);
+    expect(isCostPartial(models, "known", some)).toBe(true);
+    expect(costSource(models, [{ model: "known", ...some }])).toBe(
+      "reported by the provider; some runs have no price",
+    );
   });
 
   it("needs no published price for a reported cost", async () => {

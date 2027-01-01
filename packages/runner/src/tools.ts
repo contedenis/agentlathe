@@ -379,14 +379,18 @@ async function connectMcp(
         missing.push(name);
         continue;
       }
+      const limited = withCallTimeout(mcpTool, resultLimit);
+      const mark = conn.marks?.get(name);
       const finalName = addTool(
         selected,
         mcpToolName(conn.name, name),
-        withCallTimeout(mcpTool, resultLimit),
+        mark?.description
+          ? ({ ...limited, description: mark.description } as ToolSet[string])
+          : limited,
       );
       toolMarks.set(selected[finalName], {
         origin: { serverId: conn.id, toolName: name },
-        readOnly: conn.readOnlyMarks?.[name],
+        readOnly: mark?.readOnly,
       });
       if (conn.approvalToolNames.includes(name)) approvalNames.add(finalName);
     }

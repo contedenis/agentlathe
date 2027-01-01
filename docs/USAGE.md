@@ -22,7 +22,7 @@ It counts what the person starts in the chat, the Playground (drafts and **Try w
 
 At the limit, a new run is refused with the reason and the day it renews, the first of the next month in UTC: in the chat and the Playground, as a 429 with the code `insufficient_quota` on `/v1`, and as a failed call on MCP. A run in progress finishes, approvals included, so the month can end a little over.
 
-The cost is the same as on [Metrics](#metrics): what the provider reported, or an estimate from published prices. A run of a model with no known price adds nothing, and the table says how many there were, so a limit does nothing for a model you run yourself. The step a run was in when it was cut is not counted either.
+The cost is the same as on [Metrics](#metrics): what the provider reported, or an estimate from published prices. What has no known price adds nothing, and the table says how many runs had some of that, so a limit does nothing for a model you run yourself. The step a run was in when it was cut is not counted either.
 
 The `/api/*` routes the dashboard uses take the same session, so the `curl` examples below need your session cookie (`-b 'better-auth.session_token=…'`, copied from the browser) and the role the matching page needs. `/v1` and the MCP endpoint take [API keys](#api-keys) instead.
 
@@ -170,6 +170,8 @@ AGENTLATHE_SECRET_GITHUB_PAT=Bearer ghp_...
 If the variable is not set (or empty) when a connection is attempted, it fails before any request goes out: the **Test connection** button surfaces the error immediately, and at run time the server is reported through the same failed-servers channel as a dead server. What this protects — and what it does not — is in [SECURITY.md](../SECURITY.md#secrets-are-stored-in-plaintext).
 
 Tool selection is **explicit per agent** — you pick which of the server's tools that agent gets, you do not inherit the whole surface. Selected tools are namespaced `{server}__{tool}` (the server name is slugified, the remote tool name is left alone), so `GitHub` + `search_issues` becomes `GitHub__search_issues` and two servers exposing `search` do not collide. Each selected tool can be marked to **require approval** (the shield on its badge in the agent form), which puts it behind the same gate as an approval-flagged HTTP tool.
+
+**Correcting a description.** An agent decides when to call a tool by its description, and a server's can be vague or wrong for your case. The pencil on a selected tool opens the server's description (after **Load tools**) and a field for yours, up to 4,000 characters. The agent gets yours instead of the server's, and nothing else of the tool changes. It is saved at once, without going through the draft, for every agent that uses the tool; the tool then says **edited**. **Use the server's** goes back. Over the API, it is `PUT /api/mcp-tool-marks` with `{ "serverId", "toolName", "description" }`, where `null` removes it. It is part of the [version](#metrics) of the agents that have the tool selected.
 
 A server that fails to open is collected and reported, not fatal — the rest of the agent's tools still work, and the run detail page lists which servers were down. A server that opens but no longer offers a tool you selected is reported there too, naming the missing tools. Connecting to a server and listing its tools is each bounded by a 30s timeout (the dashboard's **Test connection** included); once connected, an individual tool call gets 60s before it is aborted, handed to the model as an error and recorded as a failed call. A response from the server larger than 8 MB fails the call the same way.
 
@@ -388,7 +390,7 @@ Search is the same with or without the Postgres [pgvector](https://github.com/pg
 
 ## Metrics
 
-**Metrics** (`/metrics`) shows, for the range you pick, how many runs came in and how many failed, how long they take (the typical one and the slowest 5%), their tokens and what they cost, for the instance, per agent and per tool. The cost is what the provider reported for each run, as OpenRouter does. When it reports none, it is an estimate from the prices the provider publishes, or from a public list for [some other providers](DEPLOYMENT.md#model-provider); a model with no known price shows a dash. Most providers charge less for the part of the input they had already read, the **cached** tokens, and the estimate counts them at that price when it is published. An agent's own page (`/metrics/[id]`) adds what it used and how its versions compare.
+**Metrics** (`/metrics`) shows, for the range you pick, how many runs came in and how many failed, how long they take (the typical one and the slowest 5%), their tokens and what they cost, for the instance, per agent and per tool. The cost is what the provider reported for each run, as OpenRouter does. What it reported no cost for is an estimate from the prices the provider publishes, or from a public list for [some other providers](DEPLOYMENT.md#model-provider); a model with no known price shows a dash. Most providers charge less for the part of the input they had already read, the **cached** tokens, and the estimate counts them at that price when it is published. An agent's own page (`/metrics/[id]`) adds what it used and how its versions compare.
 
 Three tables, deliberately separated:
 
@@ -396,7 +398,7 @@ Three tables, deliberately separated:
 - **`agent_run_calls`** — one row per invocation inside a run: `kind` (`tool`, `mcp`, `sub_agent`, `skill`, `memory`, `knowledge`), name, duration, status (`ok` / `error` / `denied` / `interrupted`). This is what makes "which tool is slow, which one keeps getting denied" answerable. A skill's script is a `skill` call under its tool name (`skill_…`); loading the skill's text is a `skill` call under the skill's name.
 - **`run_transcripts`** — the actual input and output messages, with what the [sub-agents](#sub-agents) did, keyed 1:1 on the run.
 
-Each run also points at the **agent version** it ran with: a hash of the agent's behavior-relevant configuration (model, prompt, step limit, skills and their scripts, tools, MCP selections, sub-agents, memory settings, knowledge collections and their modes) taken when the run started. The run detail page shows its first 8 characters next to the duration, so two runs with the same short hash ran with the same configuration; clicking it opens that configuration: prompt, skills, tools, MCP selections, sub-agents, memory and knowledge. MCP auth headers are never part of it, and of a tool or server URL only scheme and host stay readable; the rest is stored as a short digest.
+Each run also points at the **agent version** it ran with: a hash of the agent's behavior-relevant configuration (model, prompt, step limit, skills and their scripts, tools, MCP selections and corrected descriptions, sub-agents, memory settings, knowledge collections and their modes) taken when the run started. The run detail page shows its first 8 characters next to the duration, so two runs with the same short hash ran with the same configuration; clicking it opens that configuration: prompt, skills, tools, MCP selections, sub-agents, memory and knowledge. MCP auth headers are never part of it, and of a tool or server URL only scheme and host stay readable; the rest is stored as a short digest.
 
 Whether a run is recorded at all is gated **per source**, in `settings`: `trackDashboardRuns`, `trackScheduleRuns` and `trackChatRuns` default to `true`, `trackV1Runs` and `trackMcpRuns` to `false`. Toggle them under "What to record" in **Settings** (`/settings`), or over the API:
 
@@ -500,12 +502,15 @@ Under the criteria, the agent's **Evaluation** tab lists its failures by how man
 
 ## Test cases
 
-Conversations to check a change against, at the end of the agent's **Evaluation** tab.
+Conversations and written messages to check a change against, at the end of the agent's **Evaluation** tab.
 
 - **Add cases**, on a failure, suggests up to three of its latest runs with different messages, none of which it already has as a case. Uncheck the ones you do not want and review the question the judge will answer, where yes means the failure is gone. It is the criterion's for a failed criterion; for grouped notes the builder model drafts it, and without one you write it. The failure then shows how many cases it has, and **Add more**, there only while its latest runs have a conversation it lacks, keeps the question.
 - **Add good runs** suggests runs rated 👍 in the chat, or whose verdict a person confirmed as a pass, with no 👎, open note or failed verdict. They have no question: a new answer is compared with the original.
+- **Write a case** takes a message someone could send and a yes/no question for the judge, where yes means the agent did well, with an optional description of what passes and what fails. The agent needs no runs for it, so you can test one before anyone uses it. Up to ten are saved at a time, all or none. The [builder](#the-agent-builder) can propose them too.
 
-A case is a copy of the conversation, what the tools answered, the memory the run had and its attachments. It stays when the run expires or the chat is deleted, until you delete it, its agent, or [forget its subject](#memory). A run with two failures can be a case of each, with its own question. A run that failed, stopped at an approval or kept no conversation cannot be one.
+Make up the names and details of a written case: [forgetting a subject](#memory) does not find it. It is one message, without earlier turns or files. To change one, delete it and write another.
+
+A case made from a run is a copy of the conversation, what the tools answered, the memory the run had and its attachments. It stays when the run expires or the chat is deleted, until you delete it, its agent, or [forget its subject](#memory). A run with two failures can be a case of each, with its own question. A run that failed, stopped at an approval or kept no conversation cannot be one.
 
 **Run with the draft** repeats the last message of every case with the published agent and with the saved draft, and the judge scores both answers. It runs in the background, three cases at a time in each process, so you can leave the page; **Stop** ends it within a few seconds. The published agent runs a case once and keeps the result until it changes. Without a draft, **Run the cases** runs the published agent alone.
 
@@ -517,7 +522,7 @@ What a tool answers during a case:
 | A tool marked **Only reads**, with other input | The real result, once: it is kept in the case for the next runs |
 | Any other tool | "Done. The call returned no data.", and nothing is called |
 
-A sub-agent runs for real, and its own tools follow this table. Skills, scripts and knowledge run as they are today, and nothing is saved to memory. Approvals are not asked for: a tool that needs one is called only if it is also marked **Only reads**, and inside a sub-agent it is denied, as always.
+A sub-agent runs for real, and its own tools follow this table. Skills, scripts and knowledge run as they are today, and nothing is saved to memory. A written case has no recorded results, and runs with the agent's memory empty: what it remembers is not read, and its sub-agents run without theirs. Approvals are not asked for: a tool that needs one is called only if it is also marked **Only reads**, and inside a sub-agent it is denied, as always.
 
 The result is one line, such as "The draft fixes 2 of 3 failures and breaks nothing", and each case is in one group:
 
@@ -527,6 +532,8 @@ The result is one line, such as "The draft fixes 2 of 3 failures and breaks noth
 - **Needs a look**: the judge is not sure, or the case could not run. Open it to decide yourself with **It's right** or **It's wrong**, or to **Try again**. What you decide counts instead of the judge until the agent answers something else, and **Undo** takes it back.
 - **Fixed**: the draft passes it and the published agent does not.
 - **Still works**: both pass it.
+
+Under that line, a run with a draft also says what the answers cost in each: "Cost of the agent's answers to 6 cases: published $0.12, draft $0.08 (−33%)". It is what the provider reported for each answer, with an estimate from its prices for the rest, counted like [spending limits](#spending-limits); the judge is not included. Both totals add up the same cases: those with a known cost on both sides, leaving out the ones either side could not run or be checked on, and it says how many of them went in. A published answer kept from an earlier run keeps the cost it had; one without a cost is answered again once its models have a price.
 
 Open a case to see both answers, next to the original one for a good run, with where each tool result came from. These answers are not runs: they appear in neither **Runs** nor the metrics.
 
@@ -545,6 +552,8 @@ The builder is a chat that knows what this instance has and proposes configurati
 **An existing agent.** **Improve with builder**, under the prompt in the **Build** tab, opens the chat. There the builder also knows that agent's configuration, its draft when it has one. It reads the latest open [notes](#fix-notes) on the agent's runs, the [verdicts](#reviewing-verdicts) where a run failed a criterion or the judge was unsure, the latest runs that ended in an error, and any of those runs' transcripts, and proposes the changed configuration. The card says what differs from what is in the editor, names a model that changes and any MCP tool that loses its approval, and says how many notes the change answers. **Load into the draft** puts the change in the editor for you to test and publish; a changed name, description or memory goes to **Settings**, to be saved there. After you publish, it offers to mark those notes applied.
 
 **Schedules and criteria.** For an existing agent the builder can also propose a schedule, or criteria, such as one that would catch a problem it just fixed. Each opens in its own form.
+
+**Test cases.** For an existing agent, with runs or without them, it can propose up to ten [test cases](#test-cases) at a time. The card shows each message with its question, and **Review the cases** opens them together to edit, add or remove before you save. It sees the start of the latest 30 written ones, and never proposes a message that a test case of the agent already has. Two cases about the same thing in other words can still come up.
 
 **Skills.** In both places it can propose a skill, with a [script](#scripts) when the job is computing. A skill you save is not attached to any agent until an agent proposal, or you, attach it.
 
@@ -671,7 +680,7 @@ Retention is TTL-based and swept lazily (on page loads, and every ten minutes or
 
 **Memory has no TTL.** Entries and every past version stay until you delete the memory or its agent: deleting an entry hides it but keeps its history, which can be restored. Forgetting a subject removes that subject's memory and transcripts and, when the subject is a person's id, their chats, folders and ratings, what they spent each month and the attachments nothing else uses. Like transcripts, memory is not redacted: the agent's tools refuse an entry that looks like a credential, and nothing else is checked.
 
-**The builder sends your catalog to its model.** When someone uses the [builder](#the-agent-builder), the names and descriptions of what the instance has go to the builder's model at your provider, and for an existing agent also its configuration and the notes, verdicts and transcripts the builder reads. Its conversations are not recorded on the server; they stay in the browser tab. See [SECURITY.md](../SECURITY.md#the-builder-sends-your-catalog-to-its-model).
+**The builder sends your catalog to its model.** When someone uses the [builder](#the-agent-builder), the names and descriptions of what the instance has go to the builder's model at your provider, and for an existing agent also its configuration, its written test cases and the notes, verdicts and transcripts the builder reads. Its conversations are not recorded on the server; they stay in the browser tab. See [SECURITY.md](../SECURITY.md#the-builder-sends-your-catalog-to-its-model).
 
 **Knowledge documents leave the instance to be indexed.** The whole text of every document you upload is sent to the embedding provider, again whenever `EMBEDDING_MODEL` changes, and what agents find or read whole goes to their model with each run. Documents, their text and their passages have no TTL and no redaction, and every editor and admin can read and download them. A document can also carry text written to steer the agent: see [SECURITY.md](../SECURITY.md#knowledge-is-sent-out-to-be-indexed-and-read-as-data).
 

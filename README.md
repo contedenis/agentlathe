@@ -43,6 +43,13 @@ Fixing it does not touch the people using it. What you change in an agent is a *
   <img alt="An agent's Build tab: a bar that says the draft has one change and people still get the published agent, with History, Discard and Review and publish; below, the system prompt being edited next to a chat that tests the draft." src="docs/images/agent-build-light.png">
 </picture>
 
+An agent decides when to call a tool by its description. When an MCP server describes one badly, you correct the description without touching the server: every agent that uses the tool gets your text instead.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/mcp-description-dark.png">
+  <img alt="The description of the MCP tool ask_response-writer being corrected: the server's text says it writes the final answer to the user, and the correction says to call it once, after the report is classified and any ticket is open, and to tell it what happened. Buttons to use the server's text, cancel or save." src="docs/images/mcp-description-light.png">
+</picture>
+
 And before you publish, you can try the draft on the run that went wrong: it gets the same message, and both answers come back side by side with the judge's verdicts. A tool call the original also made returns its recorded result, and any other call to a tool or a sub-agent waits for you to skip it or run it, so trying a run repeats nothing you did not approve.
 
 <picture>
@@ -50,11 +57,18 @@ And before you publish, you can try the draft on the run that went wrong: it get
   <img alt="A run of Ticket classifier that fails its criterion next to the same message answered by the draft: the original gave an outage medium priority and fails the criterion; the draft reuses the recorded service status, answers high and passes." src="docs/images/run-try-light.png">
 </picture>
 
-One run is not the whole story. The agent's page lists the **failures that repeat**, and turns their runs, and the ones that went well, into **test cases**: one click answers them all with the published agent and with the draft, and tells you what the draft fixes and what it breaks before you publish. A tool call the original also made returns its recorded result; any other reaches the tool only if you marked it as reading, and is simulated if not.
+One run is not the whole story. The agent's page lists the **failures that repeat**, and turns their runs, and the ones that went well, into **test cases**: one click answers them all with the published agent and with the draft, and tells you what the draft fixes, what it breaks and what the answers cost with each, before you publish. A tool call the original also made returns its recorded result; any other reaches the tool only if you marked it as reading, and is simulated if not.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/agent-evaluation-dark.png">
-  <img alt="The Evaluation tab of Ticket classifier: two failures that repeat, with how many runs and test cases each has and a button to mark it as fixed, and its test cases under the line The draft fixes 2 of 2 failures and breaks 1 case. The broken case is open: the original and the published answers say low priority, and the draft's, high priority." src="docs/images/agent-evaluation-light.png">
+  <img alt="The Evaluation tab of Ticket classifier: two failures that repeat, with how many runs and test cases each has and a button to mark it as fixed, and its test cases under the line The draft fixes 2 of 2 failures and breaks 1 case, and what the answers to the six cases cost with the published agent and with the draft. The broken case is open: the original and the published answers say low priority, and the draft's, high priority." src="docs/images/agent-evaluation-light.png">
+</picture>
+
+An agent nobody has used yet can have them too: **write a case**, a message and a yes/no question for the judge, or ask the builder to propose some.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/written-cases-dark.png">
+  <img alt="The Evaluation tab of Repository analyst, which has no criteria yet: three written test cases that have not run, each with its message and the question the judge answers, and buttons to write a case, add good runs and run the cases." src="docs/images/written-cases-light.png">
 </picture>
 
 Agents are not only for the people who build them: publish one to the **chat** — for everyone, or for some groups — and your team talks to it at `/chat`, from a browser or a phone. Each person keeps their own chats, in folders if they like, attaches images, PDFs and text files, sees what the agent is doing without its tools' inner workings, and approves its gated tools seeing their exact arguments. Every turn is a run in the same review loop, and an answer rated 👎, with the person's comment, waits among the runs that need attention.
@@ -91,7 +105,7 @@ And they can compute: a **skill** can carry a short JavaScript script the agent 
   <img alt="The New skill form: a script that adds days to a date, its optional input schema and approval switch, and a test run that returned the computed date." src="docs/images/skill-script-light.png">
 </picture>
 
-And you do not have to start from an empty form: the **builder** is a chat that knows the tools, skills, MCP servers, knowledge and agents of your instance and proposes an agent out of them, or reads the notes and verdicts on an agent's runs and proposes what to change. It only proposes; you review each proposal in the form, or in the agent's draft, before it reaches anyone.
+And you do not have to start from an empty form: the **builder** is a chat that knows the tools, skills, MCP servers, knowledge and agents of your instance and proposes an agent out of them, or reads the notes and verdicts on an agent's runs and proposes what to change, or writes test cases to check it with. It only proposes; you review each proposal in the form, or in the agent's draft, before it reaches anyone.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/builder-dark.png">
@@ -162,13 +176,13 @@ Compose publishes Postgres on `127.0.0.1:5432`, which `pnpm dev` and host-side t
 Seeding is optional. The image carries the seed scripts, so run them through the `migrator` service:
 
 ```bash
-# 6 agents, 5 skills, 7 HTTP tools, sub-agents, an MCP server, example memories,
-# two paused schedules, a knowledge collection, a skill with a script,
-# and two agents in the chat
+# 6 agents, 5 skills, 7 HTTP tools, sub-agents, an MCP server with a corrected
+# tool description, example memories, two paused schedules, a knowledge collection,
+# a skill with a script, written test cases and two agents in the chat
 docker compose run --rm migrator node db/dist/seed-demo.mjs
 ```
 
-It is idempotent — it checks for its marker agent (`General orchestrator`) and does nothing if it exists, except that it adds the example memories, schedules, knowledge collection, scripted skill, chat agents, and the draft, version history and criterion of Ticket classifier to a demo seeded before they existed. General orchestrator is in the chat for everyone, and Support coordinator, which shows its reasoning, for a **Support team** group you add people to on **Users**, with a spending limit of 40 dollars a month for each. It also creates a service API key, which its MCP server uses to call Response writer; revoke it on **API keys** if you do not want it. The collection's document is indexed by the app's next scheduler tick, which calls the embeddings endpoint. The schedules are created paused, because every scheduled run calls the model: activate them in **Schedules**. There is also `seed-runs.mjs`, which fabricates synthetic runs, some with a subject, so the review pages have something to show: metrics over the last 30 days, a transcript for each run that did not end in an error, verdicts for the agents that have criteria, and a few open notes on runs that failed one; once someone has signed in, also chat runs of the chat agents, some rated 👍 or 👎. Run it after `seed-demo.mjs` to get all of it, including something for **Improve with builder** to read. The runs of **Ticket classifier** that failed its criterion (**Failed a criterion** on **Runs**) are the ones to open with **Try with draft**: its draft adds the rule they are missing, and the call to the service status has a recorded result (trying one does call the model). Its **Evaluation** tab also has a failure grouped from notes and four test cases with an invented result, where the draft fixes two and breaks one; **Run with the draft** runs them for real, and the real result can be another. `seed-runs.mjs` itself makes no real model calls, its conversations are canned and its verdicts invented, and it is **not** idempotent.
+It is idempotent — it checks for its marker agent (`General orchestrator`) and does nothing if it exists, except that it adds the example memories, schedules, knowledge collection, scripted skill, chat agents, MCP description, written test cases, and the draft, version history and criterion of Ticket classifier to a demo seeded before they existed. General orchestrator is in the chat for everyone, and Support coordinator, which shows its reasoning, for a **Support team** group you add people to on **Users**, with a spending limit of 40 dollars a month for each. It also creates a service API key, which its MCP server uses to call Response writer; revoke it on **API keys** if you do not want it. Support coordinator gets a corrected description of that server's tool, and Repository analyst three written test cases that have not run. The collection's document is indexed by the app's next scheduler tick, which calls the embeddings endpoint. The schedules are created paused, because every scheduled run calls the model: activate them in **Schedules**. There is also `seed-runs.mjs`, which fabricates synthetic runs, some with a subject, so the review pages have something to show: metrics over the last 30 days, a transcript for each run that did not end in an error, verdicts for the agents that have criteria, and a few open notes on runs that failed one; once someone has signed in, also chat runs of the chat agents, some rated 👍 or 👎. Run it after `seed-demo.mjs` to get all of it, including something for **Improve with builder** to read. The runs of **Ticket classifier** that failed its criterion (**Failed a criterion** on **Runs**) are the ones to open with **Try with draft**: its draft adds the rule they are missing, and the call to the service status has a recorded result (trying one does call the model). Its **Evaluation** tab also has a failure grouped from notes and six test cases, two of them written, with an invented result and cost, where the draft fixes two and breaks one; **Run with the draft** runs them for real, and the real result can be another. `seed-runs.mjs` itself makes no real model calls, its conversations are canned and its verdicts invented, and it is **not** idempotent.
 
 The example tools it creates point at a **public echo service** (httpbingo.org) so the HTTP integration does something visible out of the box. If you chat with a seeded agent, whatever the model sends as tool input goes to a third party — swap those endpoints for your own before using the demo agents for anything real. The seeded model can be overridden with `SEED_MODEL`, which matters if you pointed `PROVIDER_BASE_URL` somewhere that does not serve OpenRouter's catalog — but compose does not forward `SEED_MODEL` from `.env` to the migrator, so pass it explicitly: `docker compose run --rm -e SEED_MODEL=... migrator node db/dist/seed-demo.mjs`.
 
@@ -207,7 +221,7 @@ The agent's **Connect** tab has the curl call, the OpenAI SDK snippets (Python a
   <img alt="An agent's Connect tab: the base URL and model id of the OpenAI-compatible API with a curl example that sends an API key, next to the agent's MCP server URL, its tool name and a client configuration block with the key header." src="docs/images/agent-connect-light.png">
 </picture>
 
-The full manual — building agents, HTTP tools, MCP servers, skills and their scripts, sub-agents, schedules, run subjects, memory, knowledge, spending limits, drafts and trying a run with one, metrics, fix notes, criteria and evaluations, the builder, plus both transport contracts — is in [docs/USAGE.md](docs/USAGE.md).
+The full manual — building agents, HTTP tools, MCP servers, skills and their scripts, sub-agents, schedules, run subjects, memory, knowledge, spending limits, drafts and trying a run with one, metrics, fix notes, criteria and evaluations, test cases, the builder, plus both transport contracts — is in [docs/USAGE.md](docs/USAGE.md).
 
 ## Documentation
 
@@ -232,7 +246,7 @@ Knowledge documents are kept in full, also with no TTL and no redaction, and the
 
 When an agent has criteria, its stored transcripts are also sent to the judge (TypeSafe's Jev, through OpenRouter's Decisions API or the host `JUDGE_URL` names, or OpenAI's when it is your provider) to be evaluated.
 
-When you use the agent builder, the names and descriptions of what the instance has, and the notes, verdicts and transcripts of the agent it improves, are sent to the builder's model at your provider.
+When you use the agent builder, the names and descriptions of what the instance has, and the notes, verdicts, written test cases and transcripts of the agent it improves, are sent to the builder's model at your provider.
 
 The gates, the defaults and the retention TTLs are in [docs/USAGE.md](docs/USAGE.md#recording-and-privacy); the reasoning behind them, in [SECURITY.md](SECURITY.md).
 

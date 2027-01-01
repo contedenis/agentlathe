@@ -162,6 +162,7 @@ describe("generateWithApprovals against the real SDK", () => {
       cachedInputTokens: null,
       outputTokens: null,
       costUsd: null,
+      unreported: [],
       approvalsRequested: 0,
       approvalsGranted: 0,
       calls: [],

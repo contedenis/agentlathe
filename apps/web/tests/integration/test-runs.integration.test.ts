@@ -1,11 +1,12 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
+import { mcpToolName } from "@agentlathe/db/naming";
 import {
   PostgreSqlContainer,
   type StartedPostgreSqlContainer,
 } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   afterAll,
   beforeAll,
@@ -25,6 +26,7 @@ const migrationsFolder = fileURLToPath(
 type ChatRequest = {
   model: string;
   messages: { role: string; content: unknown }[];
+  tools?: { function: { name: string } }[];
 };
 type Reply =
   | { text: string }
@@ -41,11 +43,14 @@ let caseRoute: typeof import("../../app/api/agents/[id]/test-cases/[caseId]/rout
 let agentId: string;
 let toolId: string;
 let toolHits: unknown[] = [];
+let mcpHits: unknown[] = [];
 let modelCalls: string[] = [];
 let judged: string[] = [];
+let asked: unknown[] = [];
 let reply: (request: ChatRequest) => Reply;
 let probability: (state: string) => number;
 let hold: Promise<void> | undefined;
+let usage: (model: string) => object;
 
 const PUBLISHED = "test/published";
 const DRAFT = "test/draft";
@@ -59,7 +64,16 @@ function asksFor(ids: Record<string, string>) {
   };
 }
 
-function completion(answer: Exclude<Reply, { refused: string }>) {
+const PRICE = {
+  prompt: "0.001",
+  input_cache_read: "0.0001",
+  completion: "0.002",
+};
+
+function completion(
+  answer: Exclude<Reply, { refused: string }>,
+  usage: object,
+) {
   return {
     id: "gen",
     object: "chat.completion",
@@ -88,8 +102,25 @@ function completion(answer: Exclude<Reply, { refused: string }>) {
         finish_reason: "text" in answer ? "stop" : "tool_calls",
       },
     ],
-    usage: { prompt_tokens: 5, completion_tokens: 5, total_tokens: 10 },
+    usage: {
+      prompt_tokens: 5,
+      completion_tokens: 5,
+      total_tokens: 10,
+      ...usage,
+    },
   };
+}
+
+function mcpResult(method: string, params: { protocolVersion?: string }) {
+  if (method === "initialize")
+    return {
+      protocolVersion: params.protocolVersion,
+      capabilities: { tools: {} },
+      serverInfo: { name: "warehouse", version: "1.0.0" },
+    };
+  if (method === "tools/list")
+    return { tools: [{ name: "stock", inputSchema: { type: "object" } }] };
+  return { content: [{ type: "text", text: "3 left" }] };
 }
 
 const post = (caseIds?: string[]) =>
@@ -174,9 +205,17 @@ describe("running test cases (requires Docker)", () => {
         toolHits.push(JSON.parse(raw));
         return send({ order: JSON.parse(raw).id, live: true });
       }
+      if (req.url === "/mcp") {
+        if (req.method !== "POST") return res.writeHead(405).end();
+        const { id, method, params } = JSON.parse(raw);
+        if (id === undefined) return res.writeHead(202).end();
+        if (method === "tools/call") mcpHits.push(params.arguments);
+        return send({ jsonrpc: "2.0", id, result: mcpResult(method, params) });
+      }
       if (req.url === "/judge") {
         const { state, questions } = JSON.parse(raw);
         judged.push(state);
+        asked.push(questions);
         return send({
           model: "test/judge",
           answers: Object.fromEntries(
@@ -198,9 +237,11 @@ describe("running test cases (requires Docker)", () => {
             JSON.stringify({ error: { message: answer.refused } }),
           );
         }
-        return send(completion(answer));
+        return send(completion(answer, usage(request.model)));
       }
-      send({ data: [] });
+      send({
+        data: [PUBLISHED, DRAFT].map((id) => ({ id, pricing: PRICE })),
+      });
     });
     await new Promise<void>((resolve) => server.listen(0, resolve));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -235,9 +276,12 @@ describe("running test cases (requires Docker)", () => {
 
   beforeEach(async () => {
     toolHits = [];
+    mcpHits = [];
     modelCalls = [];
     judged = [];
+    asked = [];
     hold = undefined;
+    usage = () => ({});
     reply = asksFor({ [PUBLISHED]: "1024", [DRAFT]: "1042" });
     probability = (state) =>
       state.includes('get_order({"id":"1042"})') ? 0.95 : 0.05;
@@ -323,6 +367,7 @@ describe("running test cases (requires Docker)", () => {
       reviewed: false,
       answeredAt: expect.any(String),
       error: null,
+      costUsd: expect.any(Number),
       unmarkedTools: [
         { name: "get_order", server: null, origin: { toolId }, marked: false },
       ],
@@ -331,6 +376,41 @@ describe("running test cases (requires Docker)", () => {
     await markTool(true);
     const [marked] = (await testRuns.getTestCases(agentId)).cases;
     expect(marked.draft?.unmarkedTools[0].marked).toBe(true);
+  });
+
+  it("treats an MCP tool that only has a description as one nobody marked", async () => {
+    const [mcp] = await dbModule.db
+      .insert(dbModule.mcpServers)
+      .values({ name: "Warehouse", serverUrl: `${origin}/mcp` })
+      .returning({ id: dbModule.mcpServers.id });
+    const tool = { serverId: mcp.id, toolName: "stock" };
+    await Promise.all([
+      dbModule.db.insert(dbModule.agentMcpTools).values({ agentId, ...tool }),
+      dbModule.db
+        .insert(dbModule.mcpToolMarks)
+        .values({ ...tool, description: "Counts what is left." }),
+    ]);
+    const name = mcpToolName("Warehouse", "stock");
+    reply = ({ messages }) =>
+      messages.at(-1)?.role === "tool"
+        ? { text: "Done." }
+        : { call: name, input: {} };
+    probability = () => 0.05;
+    await addCase();
+    await post();
+    const { cases } = await finished();
+    expect(mcpHits).toEqual([]);
+    expect(cases[0].published).toMatchObject({
+      status: "unchecked",
+      unmarkedTools: [
+        { name, server: "Warehouse", origin: tool, marked: false },
+      ],
+    });
+
+    await dbModule.db.update(dbModule.mcpToolMarks).set({ readOnly: true });
+    await post();
+    expect((await finished()).cases[0].published?.status).toBe("fail");
+    expect(mcpHits).toHaveLength(1);
   });
 
   it("repeats only the cases it is asked for, and shows both answers of one", async () => {
@@ -558,6 +638,149 @@ describe("running test cases (requires Docker)", () => {
     expect(system).toContain("Prefers email.");
   });
 
+  const writeCase = async () => {
+    const { createWrittenCases } = await import("../../lib/test-cases");
+    await createWrittenCases(agentId, [
+      {
+        message: "Can I return order 1042?",
+        question: "Did it look up order 1042?",
+        passDescription: "It read 1042.",
+        failDescription: null,
+      },
+    ]);
+  };
+
+  it("does not give the draft's tool what another with the same name answered", async () => {
+    const [other] = await dbModule.db
+      .insert(dbModule.tools)
+      .values({
+        name: "get_order",
+        description: "Cancels an order.",
+        endpoint: `${origin}/order`,
+        inputSchema: {
+          type: "object",
+          properties: { id: { type: "string" } },
+        },
+        readOnly: false,
+      })
+      .returning({ id: dbModule.tools.id });
+    await dbModule.db.update(dbModule.agentDrafts).set({
+      config: sql`jsonb_set(${dbModule.agentDrafts.config}, '{toolIds}', ${JSON.stringify([other.id])}::jsonb)`,
+    });
+    reply = asksFor({ [PUBLISHED]: "1042", [DRAFT]: "1042" });
+    await writeCase();
+    await post();
+    const { cases } = await finished();
+    const detail = await testRuns.getTestCaseDetail(agentId, cases[0].id);
+    expect(Object.values(detail?.published?.sources ?? {})).toEqual(["real"]);
+    expect(Object.values(detail?.draft?.sources ?? {})).toEqual(["simulated"]);
+    expect(toolHits).toEqual([{ id: "1042" }]);
+
+    await post();
+    await finished();
+    expect(toolHits).toHaveLength(1);
+  });
+
+  it("judges a written case by its question alone, and keeps what each answer cost", async () => {
+    usage = (model) => ({ cost: model === PUBLISHED ? 0.03 : 0.01 });
+    await writeCase();
+    await post();
+    const { cases } = await finished();
+    expect(cases).toMatchObject([
+      {
+        kind: "written",
+        sourceRunId: null,
+        published: { status: "fail", costUsd: 0.06 },
+        draft: { status: "pass", costUsd: 0.02 },
+      },
+    ]);
+    expect(toolHits).toEqual([{ id: "1024" }, { id: "1042" }]);
+    expect(asked).toHaveLength(2);
+    for (const questions of asked)
+      expect(questions).toEqual({
+        pass_0: {
+          type: "noul",
+          instructions:
+            "Did it look up order 1042?\nA yes means: It read 1042.",
+        },
+      });
+    for (const state of judged) {
+      expect(state).toContain("USER: Can I return order 1042?");
+      expect(state).not.toContain("ORIGINAL ANSWER");
+    }
+    const detail = await testRuns.getTestCaseDetail(agentId, cases[0].id);
+    expect(detail?.original).toEqual([]);
+    expect(Object.values(detail?.draft?.sources ?? {})).toEqual(["real"]);
+    expect(await dbModule.db.select().from(dbModule.agentRuns)).toEqual([]);
+  });
+
+  it("runs a written case with the published agent alone, and calls no tool nobody marked", async () => {
+    await dbModule.db.delete(dbModule.agentDrafts);
+    await markTool(null);
+    await writeCase();
+    await post();
+    const { cases, run } = await finished();
+    expect(run?.withDraft).toBe(false);
+    expect(cases[0]).toMatchObject({
+      published: { status: "unchecked", unmarkedTools: [{ marked: false }] },
+      draft: null,
+    });
+    expect(toolHits).toEqual([]);
+  });
+
+  it.each([
+    ["agent", null, "### Agent memory (0 /"],
+    ["agent_subject", null, '### Your history with subject "person-1" (0 /'],
+    ["custom", "team-ops", '### Memory for key "team-ops" (0 /'],
+  ] as const)(
+    "gives a written case the %s memory the agent has now, empty and with its tools, and saves nothing",
+    async (scope, memoryKey, title) => {
+      await writeCase();
+      const [store] = await dbModule.db
+        .insert(dbModule.memoryStores)
+        .values({
+          ownerAgentId: agentId,
+          scope,
+          memoryKey,
+          name: "History",
+          purpose: "What they ordered",
+        })
+        .returning({ id: dbModule.memoryStores.id });
+      await dbModule.applyMemoryOps(
+        store.id,
+        { agent: agentId, agent_subject: "person-1", custom: "team-ops" }[
+          scope
+        ],
+        [{ op: "add", content: "Prefers email." }],
+        { author: "human" },
+      );
+      const versions = () =>
+        dbModule.db.select().from(dbModule.memoryEntryVersions);
+      const before = await versions();
+      let system = "";
+      let offered: string[] = [];
+      reply = ({ messages, tools = [] }) => {
+        system = String(messages[0].content);
+        offered = tools.map((tool) => tool.function.name);
+        return messages.at(-1)?.role === "tool"
+          ? { text: "Noted." }
+          : { call: "memory_add", input: { content: "Asked for a return." } };
+      };
+      await post();
+      const { cases } = await finished();
+      expect(cases[0].draft?.status).toBe("fail");
+      expect(system).toContain(title);
+      expect(system).toContain("(empty)");
+      expect(system).not.toContain("Prefers email.");
+      expect(offered).toEqual(
+        expect.arrayContaining(["memory_add", "memory_update"]),
+      );
+      expect(judged[0]).toContain("visible from the next run");
+      expect(await versions()).toEqual(before);
+      expect(await dbModule.db.select().from(dbModule.agentRuns)).toEqual([]);
+    },
+  );
+
   it("records an error on its case and goes on with the others", async () => {
     await addCase({ input: [{ role: "user", content: "break" }] });
     await addCase();
@@ -606,6 +829,53 @@ describe("running test cases (requires Docker)", () => {
     });
     expect((await post()).status).toBe(202);
     await finished();
+  });
+
+  const costs = async () => {
+    await post();
+    const [row] = (await finished()).cases;
+    return [row.published?.costUsd, row.draft?.costUsd];
+  };
+
+  it("keeps what the provider says each answer cost, zero included", async () => {
+    usage = (model) => ({ cost: model === PUBLISHED ? 0.03 : 0 });
+    await addCase();
+    expect(await costs()).toEqual([0.06, 0]);
+  });
+
+  it("estimates with the price of each side's model and what came from its cache", async () => {
+    usage = (model) => ({
+      prompt_tokens: model === PUBLISHED ? 100 : 10,
+      prompt_tokens_details: { cached_tokens: model === PUBLISHED ? 40 : 0 },
+    });
+    await addCase();
+    const [published, draft] = await costs();
+    expect(published).toBeCloseTo(2 * (60 * 0.001 + 40 * 0.0001 + 5 * 0.002));
+    expect(draft).toBeCloseTo(2 * (10 * 0.001 + 5 * 0.002));
+  });
+
+  it("stores no cost, rather than zero, for a model without a price", async () => {
+    await dbModule.db
+      .update(dbModule.agents)
+      .set({ model: "test/unpriced" })
+      .where(eq(dbModule.agents.id, agentId));
+    reply = asksFor({ "test/unpriced": "1024", [DRAFT]: "1042" });
+    await addCase();
+    const [published, draft] = await costs();
+    expect(published).toBeNull();
+    expect(draft).toBeGreaterThan(0);
+    const [row] = (await testRuns.getTestCases(agentId)).cases;
+    expect(row.published?.status).toBe("fail");
+  });
+
+  it("drops the cost of an earlier answer when the case ends in an error", async () => {
+    usage = () => ({ cost: 0.01 });
+    await addCase();
+    expect(await costs()).toEqual([0.02, 0.02]);
+    const answer = reply;
+    reply = (request) =>
+      request.model === DRAFT ? { refused: "model is down" } : answer(request);
+    expect(await costs()).toEqual([0.02, null]);
   });
 
   it("refuses an agent without cases", async () => {

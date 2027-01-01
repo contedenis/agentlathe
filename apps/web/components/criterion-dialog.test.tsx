@@ -127,6 +127,25 @@ describe("CriterionDialog", () => {
     });
   });
 
+  it("saves once, however fast the button is pressed while it closes", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiRequest).mockResolvedValue(undefined);
+    const onSaved = vi.fn();
+    render(
+      <CriterionDialog
+        agentId="a1"
+        open
+        onOpenChange={vi.fn()}
+        onSaved={onSaved}
+      />,
+    );
+    await user.type(screen.getByLabelText("Question"), "Did it confirm?");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await user.click(screen.getByRole("button", { name: /^(Create|Saving)/ }));
+    expect(apiRequest).toHaveBeenCalledOnce();
+    expect(onSaved).toHaveBeenCalledOnce();
+  });
+
   it("shows the API error inline and stays open", async () => {
     const user = userEvent.setup();
     vi.mocked(apiRequest).mockRejectedValue(new Error("Agent not found."));

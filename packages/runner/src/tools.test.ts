@@ -1502,6 +1502,7 @@ describe("a failed tool call is recorded as an error call, whatever made it fail
   const runOneToolCall = (toolset: ToolSet, toolName: string) => {
     const collector = createRunStatsCollector(
       new Map<string, ToolKind>([[toolName, "tool"]]),
+      "test/model",
     );
     const prompts: unknown[] = [];
     let round = 0;

@@ -188,12 +188,14 @@ export function ResourceList<T extends ResourceRow>({
               {sheet.mode === "edit" ? sheetTitleEdit : sheetTitleCreate}
             </SheetTitle>
           </SheetHeader>
-          <FormComponent
-            key={sheet.mode === "edit" ? sheet.item.id : "create"}
-            initial={sheet.mode === "edit" ? sheet.item : undefined}
-            onSuccess={handleSuccess}
-            onCancel={() => setSheet({ mode: "closed" })}
-          />
+          {sheet.mode !== "closed" && (
+            <FormComponent
+              key={sheet.mode === "edit" ? sheet.item.id : "create"}
+              initial={sheet.mode === "edit" ? sheet.item : undefined}
+              onSuccess={handleSuccess}
+              onCancel={() => setSheet({ mode: "closed" })}
+            />
+          )}
         </SheetContent>
       </Sheet>
     </div>

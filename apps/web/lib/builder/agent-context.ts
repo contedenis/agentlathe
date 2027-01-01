@@ -1,18 +1,35 @@
+import { db, testCases } from "@agentlathe/db";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { getDraftState } from "@/lib/agent-drafts";
 import { rebaseDraft } from "@/lib/draft-changes";
 import { getAgentCriteria, getAgentDetail } from "@/lib/queries";
 import { listAgentSchedules } from "@/lib/queries-schedules";
+
+const WRITTEN_CASES = 30;
+const WRITTEN_CASE_CHARS = 300;
+
+const writtenCasesOf = (agentId: string) =>
+  db
+    .select({
+      message: sql<string>`left(${testCases.message}, ${WRITTEN_CASE_CHARS})`,
+      question: sql<string>`left(${testCases.question}, ${WRITTEN_CASE_CHARS})`,
+    })
+    .from(testCases)
+    .where(and(eq(testCases.agentId, agentId), eq(testCases.kind, "written")))
+    .orderBy(desc(testCases.createdAt), testCases.id)
+    .limit(WRITTEN_CASES);
 
 export type AgentContext = NonNullable<
   Awaited<ReturnType<typeof loadAgentContext>>
 >;
 
 export async function loadAgentContext(agentId: string) {
-  const [agent, state, schedules, criteria] = await Promise.all([
+  const [agent, state, schedules, criteria, written] = await Promise.all([
     getAgentDetail(agentId),
     getDraftState(agentId),
     listAgentSchedules(agentId),
     getAgentCriteria(agentId),
+    writtenCasesOf(agentId),
   ]);
   if (!agent || !state) return null;
   const build = state.draft
@@ -45,5 +62,6 @@ export async function loadAgentContext(agentId: string) {
       isActive: criterion.isActive,
       last30Days: criterion.stats,
     })),
+    writtenTestCases: written,
   };
 }

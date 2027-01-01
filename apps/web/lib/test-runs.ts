@@ -18,7 +18,10 @@ import {
 } from "@agentlathe/db/constants";
 import {
   type AgentRow,
+  type AgentRunStats,
   agentVersionHash,
+  agentVersionModels,
+  emptyMemoryCopy,
   getInputModalities,
   loadActiveAgent,
   resolveAgentVersion,
@@ -34,13 +37,16 @@ import { applyDraft, getDraftState } from "./agent-drafts";
 import { resolveBlobAttachments } from "./attachments";
 import { type CriterionDraft, judgeCriteria } from "./evaluations";
 import { createLimiter } from "./limiter";
+import { estimateCostUsd, getProviderModels } from "./provider-models";
 import { recordedTurn } from "./run-replay";
+import { costOf, knownCost, tokenTotals } from "./spending";
 import { textOf } from "./test-cases";
 import { toTranscriptMessages } from "./transcript";
 
 const HEARTBEAT_MS = 5_000;
 const STALE_SECONDS = 60;
 const caseLimit = createLimiter(3);
+const WRITTEN_SUBJECT = "person-1";
 
 const SAME_ANSWER: CriterionDraft = {
   question:
@@ -60,6 +66,7 @@ type Side = {
   versionId: string;
   hash: string;
   reuse: boolean;
+  costCanBeKnown: boolean;
 };
 
 export type UnmarkedTool = {
@@ -74,6 +81,7 @@ export type TestCaseResult = {
   reviewed: boolean;
   answeredAt: string;
   error: string | null;
+  costUsd: number | null;
   unmarkedTools: UnmarkedTool[];
 };
 
@@ -167,6 +175,7 @@ function resultOf(
     reviewedVerdict: string | null;
     createdAt: Date | null;
     error: string | null;
+    costUsd: number | null;
     calls: unknown;
   } | null,
   marks: Marks,
@@ -188,6 +197,7 @@ function resultOf(
     reviewed: row.reviewedVerdict !== null,
     answeredAt: row.createdAt.toISOString(),
     error: row.error,
+    costUsd: row.costUsd,
     unmarkedTools: [...unmarked.values()],
   };
 }
@@ -221,6 +231,7 @@ export async function getTestCases(
     reviewedVerdict: table.reviewedVerdict,
     createdAt: table.createdAt,
     error: table.error,
+    costUsd: table.costUsd,
     calls: table.calls,
   });
   const [rows, [run], current] = await Promise.all([
@@ -325,6 +336,15 @@ type Previous = {
 const answerText = (output: unknown) =>
   textOf(toTranscriptMessages(output, "out"));
 
+async function answerCost(stats: AgentRunStats): Promise<number | null> {
+  try {
+    return knownCost(await costOf(stats));
+  } catch (err) {
+    console.error("test case cost failed", err);
+    return null;
+  }
+}
+
 async function runSide(
   testCase: TestCase,
   saved: RecordedCall[],
@@ -351,7 +371,10 @@ async function runSide(
       conversation,
       recorded: turn.recorded,
       saved,
-      memory: testCase.memory,
+      memory:
+        testCase.kind === "written"
+          ? await emptyMemoryCopy(agent.id, WRITTEN_SUBJECT)
+          : testCase.memory,
       subjectId: testCase.subjectId,
       abortSignal: signal,
     });
@@ -370,6 +393,7 @@ async function runSide(
     const judged =
       status === "pass" || status === "fail" || status === "needs_review";
     const { mcpFailures } = ran.stats;
+    const tokens = tokenTotals(ran.stats);
     if (judged && status !== "pass" && mcpFailures.length > 0)
       throw new Error(`Could not connect to ${mcpFailures.join(", ")}.`);
     const lacksData =
@@ -388,8 +412,9 @@ async function runSide(
       error: judged
         ? null
         : (verdict.error ?? "The answer is too long for the judge."),
-      inputTokens: ran.stats.inputTokens,
-      outputTokens: ran.stats.outputTokens,
+      inputTokens: tokens.inputTokens,
+      outputTokens: tokens.outputTokens,
+      costUsd: await answerCost(ran.stats),
     };
   } catch (err) {
     result = {
@@ -406,6 +431,7 @@ async function runSide(
     reviewedVerdict: null,
     inputTokens: null,
     outputTokens: null,
+    costUsd: null,
     ...result,
     durationMs: Date.now() - startedAt,
     createdAt: new Date(),
@@ -452,6 +478,8 @@ async function runCase(
         output: testResults.output,
         calls: testResults.calls,
         reviewedVerdict: testResults.reviewedVerdict,
+        inputTokens: testResults.inputTokens,
+        costUsd: testResults.costUsd,
       })
       .from(testResults)
       .where(eq(testResults.testCaseId, caseId)),
@@ -466,8 +494,17 @@ async function runCase(
       previous !== undefined &&
       previous.status !== "error" &&
       previous.status !== "unchecked";
+    const costNowKnown =
+      side.costCanBeKnown &&
+      previous?.costUsd === null &&
+      previous.inputTokens !== null;
     if (signal.aborted) return;
-    if (side.reuse && settled && !(await lackedRealData(previous.calls)))
+    if (
+      side.reuse &&
+      settled &&
+      !costNowKnown &&
+      !(await lackedRealData(previous.calls))
+    )
       continue;
     saved = await runSide(testCase, saved, previous, side, judgeModel, signal);
   }
@@ -522,6 +559,17 @@ async function runAll(
   }
 }
 
+async function isPriced(agent: AgentRow): Promise<boolean> {
+  const [used, listed] = await Promise.all([
+    agentVersionModels(agent.id, agent),
+    getProviderModels(),
+  ]);
+  const nothing = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+  return used.every(
+    (model) => estimateCostUsd(listed, model, nothing) !== null,
+  );
+}
+
 export type StartOutcome = "started" | "running" | "no_agent" | "no_cases";
 
 export async function startTestRun(
@@ -543,10 +591,12 @@ export async function startTestRun(
   if (!current) return "no_agent";
   if (cases.length === 0) return "no_cases";
   const { published, draft } = current;
-  const [publishedVersionId, resolvedDraft] = await Promise.all([
-    resolveAgentVersion(agentId, published.agent),
-    draft ? resolveAgentVersion(agentId, draft.agent) : null,
-  ]);
+  const [publishedVersionId, resolvedDraft, publishedIsPriced] =
+    await Promise.all([
+      resolveAgentVersion(agentId, published.agent),
+      draft ? resolveAgentVersion(agentId, draft.agent) : null,
+      draft ? isPriced(published.agent) : false,
+    ]);
   const draftVersionId =
     resolvedDraft === publishedVersionId ? null : resolvedDraft;
 
@@ -577,10 +627,16 @@ export async function startTestRun(
       ...published,
       versionId: publishedVersionId,
       reuse: draftVersionId !== null,
+      costCanBeKnown: publishedIsPriced,
     },
   ];
   if (draft && draftVersionId)
-    sides.push({ ...draft, versionId: draftVersionId, reuse: false });
+    sides.push({
+      ...draft,
+      versionId: draftVersionId,
+      reuse: false,
+      costCanBeKnown: false,
+    });
   const run = runAll(
     agentId,
     claimId,
@@ -636,10 +692,13 @@ export type TestAnswer = {
   messages: UIMessage[];
   sources: Record<string, TestCall["source"]>;
   durationMs: number;
-  tokens: number;
+  tokens: number | null;
 };
 
 export type TestCaseDetail = {
+  message: string;
+  passDescription: string | null;
+  failDescription: string | null;
   original: UIMessage[];
   published: TestAnswer | null;
   draft: TestAnswer | null;
@@ -652,6 +711,9 @@ export async function getTestCaseDetail(
   const [[testCase], results] = await Promise.all([
     db
       .select({
+        message: testCases.message,
+        passDescription: testCases.passDescription,
+        failDescription: testCases.failDescription,
         input: testCases.input,
         output: testCases.output,
         publishedVersionId: testRuns.publishedVersionId,
@@ -675,11 +737,19 @@ export async function getTestCaseDetail(
         ]),
       ),
       durationMs: result.durationMs,
-      tokens: (result.inputTokens ?? 0) + (result.outputTokens ?? 0),
+      tokens:
+        result.inputTokens === null
+          ? null
+          : result.inputTokens + (result.outputTokens ?? 0),
     };
   };
+  const { passDescription, failDescription } = testCase;
+  const turn = recordedTurn(testCase.input, testCase.output);
   return {
-    original: recordedTurn(testCase.input, testCase.output)?.answer ?? [],
+    message: textOf([turn?.conversation.at(-1)]) || testCase.message,
+    passDescription,
+    failDescription,
+    original: turn?.answer ?? [],
     published: answerOf(testCase.publishedVersionId),
     draft: answerOf(testCase.draftVersionId),
   };

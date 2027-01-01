@@ -37,6 +37,7 @@ const result = (
   reviewed: false,
   answeredAt: ANSWERED,
   error: null,
+  costUsd: null,
   unmarkedTools: [],
   ...extra,
 });
@@ -85,6 +86,122 @@ describe("TestCasesPanel", () => {
   it("offers nothing to run without cases", () => {
     renderPanel({ cases: [] });
     expect(screen.queryByRole("button", { name: /^Run/ })).toBeNull();
+  });
+
+  it("says how to get cases without runs, and opens the form to write one", async () => {
+    renderPanel({ cases: [] });
+    expect(
+      screen.getByText(/Write one, or ask the builder for some/),
+    ).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Write a case" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Write a test case" }),
+    ).toBeVisible();
+  });
+
+  const writtenCase = (overrides: Partial<TestCaseRow> = {}) =>
+    testCase({ kind: "written", sourceRunId: null, ...overrides });
+  const openCase = () =>
+    userEvent.click(
+      screen.getByRole("button", { name: /Can I return order 1042/ }),
+    );
+
+  it("says a written case has not run, and talks of no original answer or run", async () => {
+    vi.mocked(apiRequest).mockResolvedValue({
+      original: [],
+      published: null,
+      draft: null,
+    });
+    renderPanel({ cases: [writtenCase()] });
+    expect(screen.getByRole("heading", { name: "Not run yet" })).toBeVisible();
+    expect(screen.getByText("Right order?")).toBeVisible();
+    await openCase();
+    expect(await screen.findByText("Not run yet.")).toBeVisible();
+    expect(
+      screen.queryByRole("region", { name: "Original answer" }),
+    ).toBeNull();
+    expect(screen.queryByText("Open the original run")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/its message, its question/)).toBeVisible();
+    expect(dialog.queryByText(/The run it came from/)).toBeNull();
+  });
+
+  it("shows only the answers it has of a written case stopped before the draft", async () => {
+    vi.mocked(apiRequest).mockResolvedValue({
+      original: [],
+      published: {
+        messages: [
+          {
+            id: "m1",
+            role: "assistant",
+            parts: [{ type: "text", text: "No." }],
+          },
+        ],
+        sources: {},
+        durationMs: 1000,
+        tokens: 10,
+      },
+      draft: null,
+    });
+    renderPanel({
+      run: state(),
+      cases: [writtenCase({ published: result("fail") })],
+    });
+    await openCase();
+    expect(
+      await screen.findByRole("region", { name: "Published" }),
+    ).toHaveTextContent("No.");
+    expect(screen.getByRole("region", { name: "Draft" })).toHaveTextContent(
+      "Not run yet.",
+    );
+    expect(
+      screen.queryByRole("region", { name: "Original answer" }),
+    ).toBeNull();
+  });
+
+  it.each(["written", "failure"] as const)(
+    "shows the whole message of a %s case, and what passes and fails, once it is open",
+    async (kind) => {
+      const row = testCase({ kind, message: "x".repeat(2000) });
+      vi.mocked(apiRequest).mockResolvedValue({
+        message: `${row.message} and the end.`,
+        passDescription: "It reads order 1042.",
+        failDescription: "It reads another one.",
+        original: [],
+        published: null,
+        draft: null,
+      });
+      renderPanel({ cases: [row] });
+      expect(screen.getByText(row.message)).toHaveClass(
+        "line-clamp-2",
+        "group-data-[panel-open]:line-clamp-none",
+      );
+      await userEvent.click(screen.getByRole("button", { name: /^x+/ }));
+      expect(await screen.findByText(/and the end\.$/)).toBeVisible();
+      expect(screen.getByText("Passes when")).toBeVisible();
+      expect(screen.getByText("It reads order 1042.")).toBeVisible();
+      expect(screen.getByText("Fails when")).toBeVisible();
+      expect(screen.getByText("It reads another one.")).toBeVisible();
+    },
+  );
+
+  it("does not repeat a message it already shows whole, nor name descriptions it lacks", async () => {
+    const row = writtenCase();
+    vi.mocked(apiRequest).mockResolvedValue({
+      message: row.message,
+      passDescription: null,
+      failDescription: null,
+      original: [],
+      published: null,
+      draft: null,
+    });
+    renderPanel({ cases: [row] });
+    await openCase();
+    await screen.findByText("Not run yet.");
+    expect(screen.getAllByText(row.message)).toHaveLength(1);
+    expect(screen.queryByText("Passes when")).toBeNull();
+    expect(screen.queryByText("Fails when")).toBeNull();
   });
 
   it("lists the cases without groups before the first run", () => {
@@ -415,6 +532,33 @@ describe("TestCasesPanel", () => {
     expect(
       screen.getByText(/The published agent changed after this run/),
     ).toBeVisible();
+  });
+
+  it("compares what the answers cost, only with a draft and nothing running", () => {
+    const cases = [
+      testCase({
+        published: result("fail", { costUsd: 0.12 }),
+        draft: result("pass", { costUsd: 0.08 }),
+      }),
+    ];
+    const line =
+      "Cost of the agent's answers to 1 case: published $0.12, draft $0.08 (−33%). The judge is not included.";
+    const { rerender } = renderPanel({ cases, run: state() });
+    expect(screen.getByText(line)).toBeVisible();
+    const shown = (draftSavedAt: string | null, run: TestRunState) => {
+      rerender(
+        <TestCasesPanel
+          agentId="a1"
+          draftSavedAt={draftSavedAt}
+          cases={cases}
+          run={run}
+        />,
+      );
+      return screen.queryByText(/^Cost of/);
+    };
+    expect(shown(SAVED, state({ running: true }))).toBeNull();
+    expect(shown(SAVED, state({ withDraft: false }))).toBeNull();
+    expect(shown(null, state())).toBeNull();
   });
 
   it("says when the last run was cut short, and why starting one failed", async () => {

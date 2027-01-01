@@ -64,6 +64,7 @@ const costAggregates = {
   unreportedInputTokens: unreported(agentRuns.inputTokens),
   unreportedCachedInputTokens: unreported(agentRuns.cachedInputTokens),
   unreportedOutputTokens: unreported(agentRuns.outputTokens),
+  unmeasuredRuns: sql<number>`(count(*) filter (where ${agentRuns.status} = 'ok' and ${agentRuns.costUsd} is null and ${agentRuns.inputTokens} is null))::int`,
 };
 
 const p50 = sql<number>`coalesce(percentile_cont(0.5) within group (order by ${agentRuns.durationMs}), 0)::int`;

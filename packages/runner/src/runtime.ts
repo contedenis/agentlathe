@@ -289,7 +289,7 @@ async function assembleRuntime(
     scriptTools.set(skill.id, finalName);
   }
 
-  const collector = createRunStatsCollector(toolKinds);
+  const collector = createRunStatsCollector(toolKinds, agent.model);
   const replayed =
     options?.replay && replayTools(options.replay, toolset, toolKinds);
   const buildApproval = replayed?.buildApproval ?? options?.buildApproval;

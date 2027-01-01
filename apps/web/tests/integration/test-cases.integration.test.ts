@@ -422,6 +422,227 @@ describe("test cases (requires Docker)", () => {
     ).toBe(409);
   });
 
+  const written = (message: string, extra: object = {}) => ({
+    message,
+    question: "Did it say no?",
+    ...extra,
+  });
+
+  it("writes several cases for an agent without runs, in their order", async () => {
+    const created = await create({
+      kind: "written",
+      cases: [
+        written("  Can I return it?  ", {
+          passDescription: " It says no. ",
+          failDescription: "",
+        }),
+        written("Where is it?"),
+        written("Delete my account"),
+      ],
+    });
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ created: 3 });
+    const stored = await allCases();
+    expect(
+      stored.find(({ message }) => message === "Can I return it?"),
+    ).toMatchObject({
+      agentId,
+      kind: "written",
+      question: "Did it say no?",
+      passDescription: "It says no.",
+      failDescription: null,
+      sourceRunId: null,
+      failureId: null,
+      subjectId: null,
+      input: [{ role: "user", content: "Can I return it?" }],
+      output: null,
+      memory: [],
+    });
+    expect(
+      stored.find(({ message }) => message === "Where is it?"),
+    ).toMatchObject({ passDescription: null, failDescription: null });
+    const { getTestCases, getTestCaseDetail } = await import(
+      "../../lib/test-runs"
+    );
+    const { cases, run } = await getTestCases(agentId);
+    expect(run).toBeNull();
+    expect(
+      cases.map(({ message, published, draft }) => [message, published, draft]),
+    ).toEqual([
+      ["Can I return it?", null, null],
+      ["Where is it?", null, null],
+      ["Delete my account", null, null],
+    ]);
+    expect(await getTestCaseDetail(agentId, cases[0].id)).toEqual({
+      message: "Can I return it?",
+      passDescription: "It says no.",
+      failDescription: null,
+      original: [],
+      published: null,
+      draft: null,
+    });
+    expect(await dbModule.db.select().from(dbModule.agentRuns)).toEqual([]);
+  });
+
+  it("writes by hand two questions about the same message", async () => {
+    const cases = [
+      written("Where is it?"),
+      written("Where is it?", { question: "Polite?" }),
+    ];
+    expect((await create({ kind: "written", cases })).status).toBe(201);
+    expect((await create({ kind: "written", cases })).status).toBe(201);
+    expect(await allCases()).toHaveLength(4);
+  });
+
+  it.each([
+    ["no message", written("  "), "message"],
+    ["a long message", written("x".repeat(2001)), "message"],
+    ["no question", written("Hi", { question: " " }), "question"],
+    [
+      "a long question",
+      written("Hi", { question: "x".repeat(1001) }),
+      "question",
+    ],
+    [
+      "a long description",
+      written("Hi", { passDescription: "x".repeat(2001) }),
+      "passDescription",
+    ],
+    [
+      "another long description",
+      written("Hi", { failDescription: "x".repeat(2001) }),
+      "failDescription",
+    ],
+  ])("writes none of the cases when one has %s", async (_, wrong, field) => {
+    const refused = await create({
+      kind: "written",
+      cases: [written("Fine"), wrong],
+    });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).issues).toMatchObject([
+      { path: ["cases", 1, field] },
+    ]);
+    expect(await allCases()).toEqual([]);
+  });
+
+  it("writes from one to ten cases, at the limits of each field, for an agent that exists", async () => {
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        written(`${index}`.padEnd(2000, "x"), {
+          question: "x".repeat(1000),
+          passDescription: "x".repeat(2000),
+          failDescription: "x".repeat(2000),
+        }),
+      );
+    for (const cases of [[], many(11), undefined])
+      expect((await create({ kind: "written", cases })).status).toBe(400);
+    const post10 = (id: string) =>
+      casesRoute.POST(post({ kind: "written", cases: many(10) }), {
+        params: Promise.resolve({ id }),
+      });
+    const missing = await post10(crypto.randomUUID());
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: "Agent not found." });
+    expect((await post10("nope")).status).toBe(400);
+    expect(await allCases()).toEqual([]);
+    expect((await post10(agentId)).status).toBe(201);
+    expect(await allCases()).toHaveLength(10);
+  });
+
+  it("opens a case of a long conversation with its whole message", async () => {
+    const message = `${"word ".repeat(500)}and the end.`;
+    const runId = await addRun({ message });
+    await create({
+      kind: "failure",
+      failureId: crypto.randomUUID(),
+      runIds: [runId],
+      question: "Right?",
+      failDescription: "It guesses.",
+    });
+    const { getTestCaseDetail } = await import("../../lib/test-runs");
+    const [stored] = await allCases();
+    expect(stored.message).toHaveLength(2000);
+    expect(await getTestCaseDetail(agentId, stored.id)).toMatchObject({
+      message,
+      passDescription: null,
+      failDescription: "It guesses.",
+    });
+  });
+
+  it.each([
+    ["a null character", String.raw`a\u0000b`],
+    ["half an emoji", String.raw`a\ud83d`],
+  ])("refuses %s in a case, a criterion and a description", async (_, text) => {
+    const [server] = await dbModule.db
+      .insert(dbModule.mcpServers)
+      .values({ name: "Orders", serverUrl: "https://example.com/mcp" })
+      .returning({ id: dbModule.mcpServers.id });
+    const criteria = await import("../../app/api/agents/[id]/criteria/route");
+    const raw = (method: string, body: string) =>
+      new Request("http://test", { method, body });
+    const answers = await Promise.all([
+      casesRoute.POST(
+        raw(
+          "POST",
+          `{"kind":"written","cases":[{"message":"${text}","question":"Ok?"}]}`,
+        ),
+        withAgent(),
+      ),
+      criteria.POST(raw("POST", `{"question":"${text}"}`), withAgent()),
+      marksRoute.PUT(
+        raw(
+          "PUT",
+          `{"serverId":"${server.id}","toolName":"t","description":"${text}"}`,
+        ),
+      ),
+    ]);
+    for (const answer of answers) {
+      expect(answer.status).toBe(400);
+      expect((await answer.json()).error).toMatch(/cannot be saved/);
+    }
+    expect(await allCases()).toEqual([]);
+  });
+
+  it("marks the same tools from two places at once", async () => {
+    const [server] = await dbModule.db
+      .insert(dbModule.mcpServers)
+      .values({ name: "Orders", serverUrl: "https://example.com/mcp" })
+      .returning({ id: dbModule.mcpServers.id });
+    const names = Array.from({ length: 20 }, (_, index) => `tool_${index}`);
+    const mark = (toolNames: string[], readOnly: boolean) =>
+      marksRoute.PUT(
+        new Request("http://test", {
+          method: "PUT",
+          body: JSON.stringify({ serverId: server.id, toolNames, readOnly }),
+        }),
+      );
+    expect((await mark(names, true)).status).toBe(204);
+    const reversed = [...names].reverse();
+    const statuses: number[] = [];
+    for (let round = 0; round < 15; round++) {
+      const answers = await Promise.all(
+        Array.from({ length: 8 }, (_, index) =>
+          mark(index % 2 ? names : reversed, index % 2 === 0),
+        ),
+      );
+      statuses.push(...answers.map(({ status }) => status));
+    }
+    expect(statuses.filter((status) => status !== 204)).toEqual([]);
+  });
+
+  it("still suggests a good run that asks the same as a written case", async () => {
+    await create({ kind: "written", cases: [written("Where is it?")] });
+    const liked = await addRun({ message: "Where is it?" });
+    await rate(liked, "up");
+    expect((await suggest()).suggestions).toMatchObject([{ runId: liked }]);
+    expect((await create({ kind: "good", runIds: [liked] })).status).toBe(201);
+    expect((await suggest()).suggestions).toEqual([]);
+    expect((await allCases()).map(({ kind }) => kind).sort()).toEqual([
+      "good",
+      "written",
+    ]);
+  });
+
   it("deletes a case only through its own agent", async () => {
     const runId = await addRun();
     await create({ kind: "good", runIds: [runId] });
@@ -449,6 +670,11 @@ describe("test cases (requires Docker)", () => {
       );
     expect((await mark(["get_order", "refund"], true)).status).toBe(204);
     expect((await mark(["refund"], false)).status).toBe(204);
+    await dbModule.db.insert(dbModule.mcpToolMarks).values({
+      serverId: server.id,
+      toolName: "list_orders",
+      description: "Lists the orders.",
+    });
     const { mcpServers } = await queries.getAgentFormCatalogs();
     expect(
       mcpServers.find((row) => row.id === server.id)?.readOnlyTools,

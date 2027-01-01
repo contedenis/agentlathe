@@ -35,16 +35,19 @@ import {
   tools,
   users,
 } from "./schema";
-import { type SeededRun, seedCases } from "./seed-cases";
+import {
+  INPUT_PRICE,
+  OUTPUT_PRICE,
+  type SeededRun,
+  seedCases,
+} from "./seed-cases";
 
 const DAYS = Number(process.env.SEED_RUN_DAYS ?? 30);
 const RUNS_PER_DAY = Number(process.env.SEED_RUNS_PER_DAY ?? 9);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SUBJECTS = ["customer-123", "customer-456", "customer-789"];
 
-const INPUT_PRICE = 0.14 / 1_000_000;
 const CACHED_INPUT_PRICE = 0.035 / 1_000_000;
-const OUTPUT_PRICE = 0.28 / 1_000_000;
 
 const FAIL_RATE = 0.3;
 const OPEN_NOTES = 6;

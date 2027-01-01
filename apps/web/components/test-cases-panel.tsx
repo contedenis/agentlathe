@@ -21,8 +21,10 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { WrittenCasesDialog } from "@/components/written-cases-dialog";
 import { apiRequest } from "@/lib/mutate";
 import {
+  costNote,
   headlineOf,
   OUTCOMES,
   type Outcome,
@@ -192,7 +194,9 @@ function CaseRow({
       <CollapsibleTrigger className="flex w-full items-start gap-2 text-left text-sm">
         <ChevronRightIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="line-clamp-2 break-words">{testCase.message}</span>
+          <span className="line-clamp-2 break-words group-data-[panel-open]:line-clamp-none group-data-[panel-open]:whitespace-pre-wrap">
+            {testCase.message}
+          </span>
           {why && (
             <span className="break-words text-muted-foreground">{why}</span>
           )}
@@ -236,6 +240,7 @@ export function TestCasesPanel({
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  const [writing, setWriting] = useState(false);
   const running = run?.running ?? false;
   const withDraft = run?.withDraft ?? false;
   const busy = pending || running;
@@ -248,6 +253,10 @@ export function TestCasesPanel({
   })).filter((group) => group.cases.length > 0);
   const stale =
     run && headline && !running && staleNote(run, draftSavedAt !== null);
+  const costs =
+    headline && !running && withDraft && draftSavedAt !== null
+      ? costNote(cases)
+      : null;
   const notes = run &&
     headline && [
       unsettledNote(cases, withDraft),
@@ -338,17 +347,21 @@ export function TestCasesPanel({
             ) : (
               headline && <p className="text-base font-medium">{headline}</p>
             )}
+            {costs && <p className="text-sm">{costs}</p>}
           </div>
           {stale && <p className="text-xs text-warning">{stale}</p>}
           <p className="text-xs text-muted-foreground">
             {cases.length === 0
-              ? "Conversations to check a change against. Add them from a failure that repeats, or from runs that went well."
+              ? "Messages to check a change against. Write one, or ask the builder for some: the agent needs no runs for that. You can also add them from a failure that repeats, or from runs that went well."
               : notes && !running
                 ? notes.filter(Boolean).join(" ")
-                : `${cases.length} ${cases.length === 1 ? "conversation" : "conversations"} to check a change against.`}
+                : `${cases.length} ${cases.length === 1 ? "case" : "cases"} to check a change against.`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => setWriting(true)}>
+            Write a case
+          </Button>
           <AddTestCases agentId={agentId} />
           {cases.length > 0 &&
             (running ? (
@@ -385,7 +398,10 @@ export function TestCasesPanel({
 
       {groups.map(({ outcome, cases: grouped }) => {
         const { label, icon: Icon, className } = GROUP[outcome];
-        const only = groups.length === 1 && outcome === "not_run";
+        const only =
+          groups.length === 1 &&
+          outcome === "not_run" &&
+          grouped.every((testCase) => testCase.kind !== "written");
         return (
           <div key={outcome} className="flex flex-col gap-2 border-t pt-3">
             {!only && (
@@ -434,6 +450,11 @@ export function TestCasesPanel({
           </div>
         );
       })}
+      <WrittenCasesDialog
+        agentId={agentId}
+        open={writing}
+        onOpenChange={setWriting}
+      />
     </section>
   );
 }

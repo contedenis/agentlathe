@@ -41,6 +41,114 @@ const edit = (changes: Partial<VersionSnapshot>): VersionSnapshot => ({
   ...changes,
 });
 
+describe("diffVersions — MCP servers with the same name", () => {
+  const warehouse = (
+    host: string,
+    description?: string,
+  ): VersionSnapshot["mcpServers"][number] => ({
+    name: "Warehouse",
+    serverUrl: `https://${host}.example.com`,
+    toolNames: ["search"],
+    approvalToolNames: [],
+    ...(description && { toolDescriptions: { search: description } }),
+  });
+  const changes = (
+    from: VersionSnapshot["mcpServers"],
+    to: VersionSnapshot["mcpServers"],
+  ) => {
+    const { entities, summary } = diffVersions(
+      edit({ mcpServers: from }),
+      edit({ mcpServers: to }),
+    );
+    return [summary, ...entities.map(({ name, status }) => [name, status])];
+  };
+  const one = warehouse("one", "First.");
+  const two = warehouse("two", "Second.");
+  const ONE = "Warehouse (https://one.example.com)";
+  const TWO = "Warehouse (https://two.example.com)";
+
+  it("shows what changed in each, and tells them apart", () => {
+    expect(changes([one, two], [warehouse("one", "Edited."), two])).toEqual([
+      "1 MCP server edited",
+      [ONE, "changed"],
+    ]);
+    expect(
+      changes([one, two], [warehouse("two", "Edited."), warehouse("one")]),
+    ).toEqual(["2 MCP servers edited", [ONE, "changed"], [TWO, "changed"]]);
+    expect(changes([one, two], [two, one])).toEqual(["no visible change"]);
+  });
+
+  it("shows when one of the two is added or removed", () => {
+    expect(changes([one], [one, two])).toEqual([
+      "+1 MCP server",
+      [TWO, "added"],
+    ]);
+    expect(changes([one, two], [two])).toEqual([
+      "−1 MCP server",
+      [ONE, "removed"],
+    ]);
+  });
+
+  it("tells apart even two with the same address", () => {
+    const twin = warehouse("one", "Second.");
+    expect(changes([one, twin], [twin])).toEqual([
+      "−1 MCP server",
+      [`${ONE} #2`, "removed"],
+    ]);
+    expect(changes([one, twin], [one, warehouse("one", "Edited.")])).toEqual([
+      "1 MCP server edited",
+      [`${ONE} #2`, "changed"],
+    ]);
+  });
+
+  it("keeps the plain name, and the change of address, of a name used once", () => {
+    expect(changes([one], [warehouse("two", "First.")])).toEqual([
+      "1 MCP server edited",
+      ["Warehouse", "changed"],
+    ]);
+  });
+});
+
+describe("diffVersions — HTTP tools with the same name", () => {
+  const lookup = (
+    host: string,
+    description = "Looks it up.",
+  ): VersionSnapshot["httpTools"][number] => ({
+    name: "Lookup",
+    description,
+    endpoint: `https://${host}.example.com`,
+    inputSchema: { type: "object" },
+    needsApproval: false,
+  });
+  const changes = (
+    from: VersionSnapshot["httpTools"],
+    to: VersionSnapshot["httpTools"],
+  ) => {
+    const { entities, summary } = diffVersions(
+      edit({ httpTools: from }),
+      edit({ httpTools: to }),
+    );
+    return [summary, ...entities.map(({ name, status }) => [name, status])];
+  };
+  const ONE = "Lookup (https://one.example.com)";
+  const TWO = "Lookup (https://two.example.com)";
+
+  it("shows what changed in each, and when one is added or removed", () => {
+    const [one, two] = [lookup("one"), lookup("two")];
+    expect(changes([one, two], [lookup("one", "Edited."), two])).toEqual([
+      "1 tool edited",
+      [ONE, "changed"],
+    ]);
+    expect(changes([one], [one, two])).toEqual(["+1 tool", [TWO, "added"]]);
+    expect(changes([one, two], [two])).toEqual(["−1 tool", [ONE, "removed"]]);
+    expect(changes([one, two], [two, one])).toEqual(["no visible change"]);
+    expect(changes([one], [two])).toEqual([
+      "1 tool edited",
+      ["Lookup", "changed"],
+    ]);
+  });
+});
+
 describe("diffText — line diffs with context", () => {
   it("returns no hunks for equal text", () => {
     expect(diffText("a\nb", "a\nb")).toEqual([]);
@@ -259,6 +367,60 @@ describe("diffVersions — what changed between two agent versions", () => {
     expect(changes.summary).toBe("1 MCP server edited");
   });
 
+  it("shows a corrected MCP description added, edited and removed, tool by tool", () => {
+    const withDescriptions = (toolDescriptions?: Record<string, string>) =>
+      edit({
+        mcpServers: [
+          {
+            ...base.mcpServers[0],
+            ...(toolDescriptions ? { toolDescriptions } : {}),
+          },
+        ],
+      });
+    const changes = diffVersions(
+      withDescriptions({ a_edited: "Old.", b_removed: "Gone.", same: "Same." }),
+      withDescriptions({ a_edited: "New.", c_added: "Here.", same: "Same." }),
+    );
+    expect(changes.entities).toEqual([
+      {
+        kind: "mcp",
+        name: "GitHub",
+        status: "changed",
+        fields: [
+          {
+            label: "Corrected description of a_edited",
+            kind: "text",
+            hunks: [
+              [
+                { kind: "removed", text: "Old." },
+                { kind: "added", text: "New." },
+              ],
+            ],
+          },
+          {
+            label: "Corrected description of b_removed",
+            kind: "text",
+            hunks: [[{ kind: "removed", text: "Gone." }]],
+          },
+          {
+            label: "Corrected description of c_added",
+            kind: "text",
+            hunks: [[{ kind: "added", text: "Here." }]],
+          },
+        ],
+      },
+    ]);
+
+    const first = diffVersions(
+      withDescriptions(),
+      withDescriptions({ search_issues: "Finds issues." }),
+    );
+    expect(first.entities[0].fields).toMatchObject([
+      { label: "Corrected description of search_issues" },
+    ]);
+    expect(first.summary).toBe("1 MCP server edited");
+  });
+
   it("notes a sub-agent whose own configuration changed, direct or not", () => {
     const changes = diffVersions(
       edit({
@@ -384,6 +546,14 @@ describe("readSnapshot — tolerating snapshots of another shape", () => {
       knowledge: [],
       descendants: [],
     });
+  });
+
+  it("keeps the corrected descriptions of a snapshot that has them", () => {
+    const toolDescriptions = { search: "Finds an order." };
+    expect(
+      readSnapshot({ mcpServers: [{ name: "x", toolDescriptions }] })
+        .mcpServers[0].toolDescriptions,
+    ).toEqual(toolDescriptions);
   });
 
   it("diffs a malformed snapshot without throwing", () => {

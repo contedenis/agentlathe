@@ -73,6 +73,60 @@ export function unsettledNote(
   return parts.length > 0 ? `${parts.join(" and ")}.` : null;
 }
 
+const MAX_ROUNDING = 0.05;
+
+function comparedCosts(
+  before: number,
+  after: number,
+  change: number | null,
+): string[] {
+  const largest = Math.max(before, after);
+  const write = (usd: number, decimals: number) => {
+    if (usd === 0) return "$0";
+    const text = usd.toFixed(decimals);
+    return Number(text) === 0
+      ? `<$${(10 ** -decimals).toFixed(decimals)}`
+      : `$${text}`;
+  };
+  for (let decimals = 2; ; decimals++) {
+    const texts = [before, after].map((usd) => write(usd, decimals));
+    const rounding = Math.abs(Number(largest.toFixed(decimals)) - largest);
+    const clear =
+      rounding <= largest * MAX_ROUNDING &&
+      (change === 0 || texts[0] !== texts[1]);
+    if (clear || decimals === 20) return texts;
+  }
+}
+
+export function costNote(rows: Judged[]): string {
+  const pairs = rows.flatMap(({ published, draft }) => {
+    const comparable = [published, draft].every(
+      (result) => result?.status !== "error" && result?.status !== "unchecked",
+    );
+    const before = published?.costUsd;
+    const after = draft?.costUsd;
+    return comparable && before != null && after != null
+      ? [{ before, after }]
+      : [];
+  });
+  if (pairs.length === 0)
+    return "No case has a cost to compare for both answers.";
+  const before = pairs.reduce((sum, pair) => sum + pair.before, 0);
+  const after = pairs.reduce((sum, pair) => sum + pair.after, 0);
+  const counted =
+    pairs.length === rows.length
+      ? cases(rows.length)
+      : `${pairs.length} of ${cases(rows.length)}`;
+  const percent =
+    before === 0 ? null : Math.round(((after - before) / before) * 100);
+  const change =
+    percent === null
+      ? ""
+      : ` (${percent > 0 ? "+" : percent < 0 ? "−" : ""}${Math.abs(percent)}%)`;
+  const [published, draft] = comparedCosts(before, after, percent);
+  return `Cost of the agent's answers to ${counted}: published ${published}, draft ${draft}${change}. The judge is not included.`;
+}
+
 export type DraftTests = {
   cases: Judged[];
   run: Pick<

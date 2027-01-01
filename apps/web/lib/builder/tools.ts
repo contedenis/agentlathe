@@ -3,8 +3,10 @@ import { builderTool } from "@agentlathe/runner/builder";
 import { ne } from "drizzle-orm";
 import { z } from "zod";
 import { criterionDraftSchema } from "@/app/api/agents/[id]/criteria/schema";
+import { proposedCasesSchema } from "@/app/api/agents/[id]/test-cases/schema";
 import { skillCreateSchema } from "@/app/api/skills/schema";
 import { getProviderModels } from "@/lib/provider-models";
+import { repeatedMessages } from "@/lib/test-cases";
 import type { AgentContext } from "./agent-context";
 import {
   type BuilderCatalog,
@@ -20,6 +22,7 @@ import {
   scheduleProposalSchema,
   skillProposalBody,
   skillProposalSchema,
+  testCasesProposalSchema,
 } from "./proposal";
 import { loadAgentReview, loadRunTranscript } from "./review";
 
@@ -201,6 +204,32 @@ function existingAgentTools(catalog: BuilderCatalog, agent: AgentContext) {
       execute: async (proposal) => {
         const parsed = criterionDraftSchema.safeParse(proposal);
         if (!parsed.success) refuse(issuesOf(parsed.error));
+        return PRESENTED;
+      },
+    }),
+    propose_test_cases: builderTool({
+      description:
+        "Presents from 1 to 10 test cases for this agent: a message someone could send and a yes/no question a judge answers about the agent's answer, and what an answer that passes and one that fails do. The person reviews them together and saves the ones they want; nothing is saved or run by this call.",
+      inputSchema: testCasesProposalSchema,
+      execute: async ({ cases }) => {
+        const parsed = z
+          .object({ cases: proposedCasesSchema })
+          .safeParse({ cases });
+        if (!parsed.success) refuse(issuesOf(parsed.error));
+        const repeated = await repeatedMessages(
+          agent.id,
+          cases.map(({ message }) => message),
+        );
+        if (repeated.length > 0)
+          refuse(
+            repeated.map(({ index, firstIndex }) => {
+              const why =
+                firstIndex === null
+                  ? "A test case of this agent already has this message."
+                  : `It repeats the message of cases.${firstIndex}.`;
+              return `cases.${index}.message: ${why} Write another one or leave the case out.`;
+            }),
+          );
         return PRESENTED;
       },
     }),

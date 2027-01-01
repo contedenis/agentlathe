@@ -563,18 +563,26 @@ export async function getAgentFormCatalogs(excludeAgentId?: string) {
       .from(mcpServers)
       .where(eq(mcpServers.isActive, true)),
     db.select().from(agents).where(eq(agents.isActive, true)),
-    db.select().from(mcpToolMarks).where(eq(mcpToolMarks.readOnly, true)),
+    db.select().from(mcpToolMarks),
   ]);
 
   return {
     skills: skillRows,
     tools: toolRows,
-    mcpServers: mcpRows.map((server) => ({
-      ...server,
-      readOnlyTools: marks
-        .filter((mark) => mark.serverId === server.id)
-        .map((mark) => mark.toolName),
-    })),
+    mcpServers: mcpRows.map((server) => {
+      const serverMarks = marks.filter((mark) => mark.serverId === server.id);
+      return {
+        ...server,
+        readOnlyTools: serverMarks
+          .filter((mark) => mark.readOnly)
+          .map((mark) => mark.toolName),
+        toolDescriptions: new Map(
+          serverMarks.flatMap(({ toolName, description }) =>
+            description === null ? [] : [[toolName, description] as const],
+          ),
+        ),
+      };
+    }),
     subAgentCandidates: excludeAgentId
       ? agentRows.filter((agent) => agent.id !== excludeAgentId)
       : agentRows,

@@ -184,6 +184,10 @@ export default function GuidePage() {
             between conversations, turn on <A href="#memory">memory</A>.
           </li>
           <li>
+            Before anyone uses it, write a few <A href="#review">test cases</A>{" "}
+            in the <B>Evaluation</B> tab, and run them again after each change.
+          </li>
+          <li>
             To let people use it, put it in the <A href="#chat">chat</A> from
             its <B>Settings</B> tab. The <B>Connect</B> tab shows how to call it
             from your code (an OpenAI-compatible API) or from an MCP client such
@@ -306,7 +310,9 @@ export default function GuidePage() {
           <li>
             <B>MCP tools</B> come from an MCP server you register. You pick each
             tool an agent may use; there is no &ldquo;all tools&rdquo; option,
-            so a new tool on the server never reaches an agent by surprise.
+            so a new tool on the server never reaches an agent by surprise. If
+            the server describes a tool badly, the pencil on it puts your text
+            in place of the server&apos;s.
           </li>
           <li>
             <B>Skills</B> are instructions the agent loads when it needs them.
@@ -556,12 +562,17 @@ export default function GuidePage() {
             happens again.
           </li>
           <li>
-            <B>Test cases</B>, below them, are copies of runs to check a change
-            against: <B>Add cases</B>, on a failure, takes runs that had it, and{" "}
-            <B>Add good runs</B>, runs that went well. <B>Run with the draft</B>{" "}
-            answers them all and says what the draft fixes and breaks. A tool
-            call that was not recorded is simulated, unless you marked the tool{" "}
-            <B>Only reads</B>.
+            <B>Test cases</B>, below them, are messages to check a change
+            against. <B>Write a case</B> takes a message and a yes/no question
+            for the judge, and needs no runs; the builder can propose some too.{" "}
+            <B>Add cases</B>, on a failure, copies runs that had it, and{" "}
+            <B>Add good runs</B>, runs that went well.
+          </li>
+          <li>
+            <B>Run with the draft</B> answers every case and says what the draft
+            fixes and breaks, and what the answers cost with it and without it.
+            A tool call with no recorded result is simulated, unless you marked
+            the tool <B>Only reads</B>.
           </li>
           <li>
             <B>Try with draft</B>, on a run whose agent has a draft, repeats its
@@ -613,12 +624,28 @@ export default function GuidePage() {
             outside: someone stopped it, its client left or the app restarted.
           </P>
         </Question>
+        <Question question="My agent does not use an MCP tool when it should.">
+          <P>
+            It decides by the description, which the server writes. Correct it
+            with the pencil on the selected tool, under <B>Build</B> →{" "}
+            <B>Tools</B>. It applies at once, without publishing, to every agent
+            that uses the tool, and <B>Use the server&apos;s</B> takes it back.
+          </P>
+        </Question>
         <Question question="A tool that needs approval is always denied.">
           <P>
             Calls through the API, schedules and sub-agents have nobody to ask,
             so gated tools are denied there. Use the Playground, the chat or an
             MCP client that supports approvals, or remove the gate if the tool
             is safe to run unattended.
+          </P>
+        </Question>
+        <Question question="Can I test an agent that nobody has used yet?">
+          <P>
+            Yes. <B>Write a case</B>, in its <B>Evaluation</B> tab, or ask the
+            builder for some, and run them. Each is one message, answered with
+            the agent&apos;s memory empty. Make up every name and detail:{" "}
+            <B>Forget subject</B> does not find a written case.
           </P>
         </Question>
         <Question question="I changed an agent and people still get the old one.">
@@ -716,8 +743,8 @@ export default function GuidePage() {
             deleted. <B>Forget subject</B>, on <A href="/runs">Runs</A> filtered
             by a subject and also only for admins, is for when their data has to
             go: it deletes their chats, their memory, the messages of their
-            runs, the test cases made from them and the schedules that act for
-            them. It cannot be undone, and it does not remove the account.
+            runs, the test cases made from those runs and the schedules that act
+            for them. It cannot be undone, and it does not remove the account.
           </P>
         </Question>
         <Question question="Can I change an agent's ID?">

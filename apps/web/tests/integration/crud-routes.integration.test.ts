@@ -6,7 +6,15 @@ import {
   type StartedPostgreSqlContainer,
 } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
 const session = vi.hoisted(() => ({
@@ -1142,6 +1150,102 @@ describe("CRUD routes (requires Docker)", () => {
         }),
       );
       expect(res.status).toBe(400);
+    });
+  });
+
+  describe("mcp tool marks", () => {
+    let serverId: string;
+
+    beforeEach(async () => {
+      const [server] = await dbModule.db
+        .insert(dbModule.mcpServers)
+        .values({ name: "marked server", serverUrl: "https://example.com/mcp" })
+        .returning();
+      serverId = server.id;
+    });
+
+    const put = async (body: object) => {
+      const { PUT } = await import("../../app/api/mcp-tool-marks/route");
+      return PUT(
+        jsonRequest("http://test/api/mcp-tool-marks", "PUT", {
+          serverId,
+          ...body,
+        }),
+      );
+    };
+    const describeTool = (description: string | null) =>
+      put({ toolName: "search", description });
+    const mark = (readOnly: boolean) =>
+      put({ toolNames: ["search"], readOnly });
+    const rows = () =>
+      dbModule.db
+        .select({
+          readOnly: dbModule.mcpToolMarks.readOnly,
+          description: dbModule.mcpToolMarks.description,
+        })
+        .from(dbModule.mcpToolMarks)
+        .where(eq(dbModule.mcpToolMarks.serverId, serverId));
+
+    it("saves the description and the mark without touching each other", async () => {
+      expect((await describeTool("  Finds an order. ")).status).toBe(204);
+      expect(await rows()).toEqual([
+        { readOnly: null, description: "Finds an order." },
+      ]);
+      expect((await mark(true)).status).toBe(204);
+      expect((await describeTool("Finds one order.")).status).toBe(204);
+      expect(await rows()).toEqual([
+        { readOnly: true, description: "Finds one order." },
+      ]);
+      expect((await mark(false)).status).toBe(204);
+      expect(await rows()).toEqual([
+        { readOnly: false, description: "Finds one order." },
+      ]);
+
+      const { getAgentFormCatalogs } = await import("../../lib/queries");
+      const { mcpServers } = await getAgentFormCatalogs();
+      expect(mcpServers.find(({ id }) => id === serverId)).toMatchObject({
+        readOnlyTools: [],
+        toolDescriptions: new Map([["search", "Finds one order."]]),
+      });
+    });
+
+    it("removing the description keeps a marked row and deletes an unmarked one", async () => {
+      await describeTool("Finds an order.");
+      expect((await describeTool(null)).status).toBe(204);
+      expect(await rows()).toEqual([]);
+
+      await describeTool("Finds an order.");
+      await mark(false);
+      expect((await describeTool(" \n ")).status).toBe(204);
+      expect(await rows()).toEqual([{ readOnly: false, description: null }]);
+
+      expect((await describeTool(null)).status).toBe(204);
+      expect(await rows()).toEqual([{ readOnly: false, description: null }]);
+    });
+
+    it("refuses a text over 4,000 characters, both changes at once and a server that does not exist", async () => {
+      expect((await describeTool("x".repeat(4000))).status).toBe(204);
+      expect((await describeTool("x".repeat(4001))).status).toBe(400);
+      expect(
+        (
+          await put({
+            toolNames: ["search"],
+            readOnly: true,
+            toolName: "search",
+            description: "Both.",
+          })
+        ).status,
+      ).toBe(400);
+      expect(await rows()).toEqual([
+        { readOnly: null, description: "x".repeat(4000) },
+      ]);
+
+      const missing = { serverId: crypto.randomUUID(), toolName: "search" };
+      const res = await put({ ...missing, description: "Finds." });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: "Referenced resource does not exist.",
+      });
     });
   });
 

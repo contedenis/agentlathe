@@ -84,8 +84,8 @@ function CopyCriteriaForm({
           ? `Copied ${copiedIds.length} of ${selected.length}, then failed: ${message}`
           : message,
       );
-    } finally {
       setPending(false);
+    } finally {
       if (copiedIds.length > 0) router.refresh();
     }
   }

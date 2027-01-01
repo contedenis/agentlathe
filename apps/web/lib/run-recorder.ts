@@ -1,5 +1,6 @@
 import {
   type AgentRow,
+  type AgentRunStats,
   createRunRecorder,
   type RunRecorder,
   type RunRecorderOptions,
@@ -8,7 +9,13 @@ import { after } from "next/server";
 import { evaluateRun, hasActiveCriteria } from "./evaluations";
 import { createLimiter } from "./limiter";
 import { scheduleCompaction } from "./memory-compaction";
-import { payerOf, recordSpending } from "./spending";
+import {
+  costOf,
+  knownCost,
+  payerOf,
+  recordSpending,
+  tokenTotals,
+} from "./spending";
 
 const backgroundLimit = createLimiter(3);
 
@@ -33,6 +40,13 @@ export function scheduleRunEvaluation(
   } catch {}
 }
 
+const leftToEstimate = (
+  model: string,
+  { costUsd, unreported }: AgentRunStats,
+) =>
+  costUsd === null &&
+  unreported.every((step) => step.tokens !== null && step.model === model);
+
 export function createRecorder(
   options: Omit<RunRecorderOptions, "onTranscriptSaved" | "onMemoryCommitted">,
 ): RunRecorder {
@@ -45,13 +59,27 @@ export function createRecorder(
     onMemoryCommitted: scheduleCompaction,
   });
   const payer = payerOf(options);
-  if (!payer) return recorder;
   return {
     ...recorder,
-    record: async (outcome) => {
+    record: async ({ stats, ...outcome }) => {
+      const cost = stats
+        ? await costOf(stats).catch((err) => {
+            console.error("costOf failed", err);
+            return null;
+          })
+        : null;
       const [runId] = await Promise.all([
-        recorder.record(outcome),
-        recordSpending(payer, options.agent.model, outcome.stats),
+        recorder.record({
+          ...outcome,
+          stats: stats && {
+            ...stats,
+            ...tokenTotals(stats),
+            costUsd: leftToEstimate(options.agent.model, stats)
+              ? null
+              : knownCost(cost),
+          },
+        }),
+        payer && recordSpending(payer, cost),
       ]);
       return runId;
     },

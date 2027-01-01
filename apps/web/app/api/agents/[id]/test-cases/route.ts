@@ -1,19 +1,12 @@
-import { CRITERION_DESCRIPTION_MAX_LENGTH } from "@agentlathe/db/constants";
 import { z } from "zod";
 import { dbErrorResponse, isUuid, parseBody } from "@/lib/api-helpers";
-import { createTestCases } from "@/lib/test-cases";
+import { createTestCases, createWrittenCases } from "@/lib/test-cases";
+import { judgedFields, writtenCasesSchema } from "./schema";
 
 const runIds = z
   .array(z.string().refine(isUuid, { message: "must be a valid uuid" }))
   .min(1)
   .max(10);
-const description = z
-  .string()
-  .trim()
-  .max(CRITERION_DESCRIPTION_MAX_LENGTH)
-  .nullable()
-  .optional()
-  .transform((value) => value || null);
 
 const createSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("good"), runIds }),
@@ -21,10 +14,9 @@ const createSchema = z.discriminatedUnion("kind", [
     kind: z.literal("failure"),
     failureId: z.string().refine(isUuid, { message: "must be a valid uuid" }),
     runIds,
-    question: z.string().trim().min(1).max(1000),
-    passDescription: description,
-    failDescription: description,
+    ...judgedFields,
   }),
+  z.object({ kind: z.literal("written"), cases: writtenCasesSchema }),
 ]);
 
 export async function POST(
@@ -39,6 +31,12 @@ export async function POST(
   if ("error" in parsed) return parsed.error;
 
   try {
+    if (parsed.data.kind === "written") {
+      const written = await createWrittenCases(id, parsed.data.cases);
+      return written
+        ? Response.json(written, { status: 201 })
+        : Response.json({ error: "Agent not found." }, { status: 404 });
+    }
     const result = await createTestCases(id, parsed.data);
     if (result.created === 0)
       return Response.json(

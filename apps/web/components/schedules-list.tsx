@@ -52,12 +52,14 @@ export function ScheduleSheet({
   initial,
   draft,
   agents,
+  onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initial?: ScheduleFormValues;
   draft?: ScheduleDraft;
   agents: ScheduleAgentOption[];
+  onSaved?: () => void;
 }) {
   const router = useRouter();
   return (
@@ -72,6 +74,7 @@ export function ScheduleSheet({
             draft={draft}
             agents={agents}
             onSuccess={() => {
+              onSaved?.();
               onOpenChange(false);
               router.refresh();
             }}

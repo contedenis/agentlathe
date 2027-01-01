@@ -2,6 +2,7 @@ import {
   agentCriteria,
   agentFailures,
   agentRuns,
+  agents,
   attachmentBlobs,
   chatAttachments,
   db,
@@ -27,6 +28,10 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import {
+  MESSAGE_CHARS,
+  type WrittenCase,
+} from "@/app/api/agents/[id]/test-cases/schema";
 import { attachmentIdFrom, blobUrl } from "@/lib/attachment-policy";
 import { evaluationInput } from "@/lib/evaluation-input";
 import { type AgentFailure, signalsOf } from "@/lib/failures";
@@ -35,7 +40,6 @@ import { recordedTurn } from "@/lib/run-replay";
 
 const CANDIDATES = 20;
 const SUGGESTED = 3;
-const MESSAGE_CHARS = 2000;
 const QUESTION_TIMEOUT_MS = 60 * 1000;
 
 export type TestCaseSuggestion = {
@@ -53,7 +57,7 @@ export type TestCaseSuggestions = {
 
 const casesOf = (failureId: string | null) =>
   failureId === null
-    ? isNull(testCases.failureId)
+    ? and(eq(testCases.kind, "good"), isNull(testCases.failureId))
     : eq(testCases.failureId, failureId);
 
 const usableRun = (agentId: string, failureId: string | null) =>
@@ -106,7 +110,26 @@ const existingCases = (agentId: string, failureId: string | null) =>
     .orderBy(desc(testCases.createdAt));
 
 const sameMessage = (message: string) =>
-  message.toLowerCase().replace(/\s+/g, " ");
+  message.trim().toLowerCase().replace(/\s+/g, " ");
+
+type RepeatedMessage = { index: number; firstIndex: number | null };
+
+export async function repeatedMessages(
+  agentId: string,
+  messages: string[],
+): Promise<RepeatedMessage[]> {
+  const stored = await db
+    .select({ message: testCases.message })
+    .from(testCases)
+    .where(eq(testCases.agentId, agentId));
+  const used = new Set(stored.map(({ message }) => sameMessage(message)));
+  const keys = messages.map(sameMessage);
+  return keys.flatMap<RepeatedMessage>((key, index) => {
+    if (used.has(key)) return [{ index, firstIndex: null }];
+    const firstIndex = keys.indexOf(key);
+    return firstIndex < index ? [{ index, firstIndex }] : [];
+  });
+}
 
 const transcriptsOf = (runIds: string[]) =>
   db
@@ -448,6 +471,32 @@ export async function createTestCases(
       `);
     return { created: created.size };
   });
+}
+
+export async function createWrittenCases(
+  agentId: string,
+  cases: WrittenCase[],
+): Promise<{ created: number } | null> {
+  const [agent] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(eq(agents.id, agentId));
+  if (!agent) return null;
+  const now = Date.now();
+  const inserted = await db
+    .insert(testCases)
+    .values(
+      cases.map((written, index) => ({
+        ...written,
+        agentId,
+        kind: "written",
+        input: [{ role: "user", content: written.message }],
+        memory: [],
+        createdAt: new Date(now - index),
+      })),
+    )
+    .returning({ id: testCases.id });
+  return { created: inserted.length };
 }
 
 export async function deleteTestCase(

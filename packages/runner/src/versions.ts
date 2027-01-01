@@ -80,6 +80,16 @@ export function maskUrl(raw: string): string {
   return bare ? raw : `${url.protocol}//${url.host}/${digest(raw)}`;
 }
 
+function selectedDescriptions(server: McpServerGroup) {
+  const selected = server.toolNames.flatMap((toolName) => {
+    const description = server.marks?.get(toolName)?.description;
+    return description ? [[toolName, description] as const] : [];
+  });
+  return selected.length > 0
+    ? { toolDescriptions: Object.fromEntries(selected) }
+    : {};
+}
+
 export function agentConfigSnapshot(config: AgentConfig) {
   return {
     model: config.agent.model,
@@ -114,6 +124,7 @@ export function agentConfigSnapshot(config: AgentConfig) {
         serverUrl: maskUrl(server.serverUrl),
         toolNames: [...server.toolNames].sort(),
         approvalToolNames: [...server.approvalToolNames].sort(),
+        ...selectedDescriptions(server),
       })),
     ),
     subAgents: sortCanonical(
@@ -172,7 +183,11 @@ export function agentVersionSnapshot(
 export async function computeAgentVersion(
   agentId: string,
   load: (agentId: string) => Promise<AgentConfig>,
-): Promise<{ snapshot: AgentVersionSnapshot; hash: string }> {
+): Promise<{
+  snapshot: AgentVersionSnapshot;
+  hash: string;
+  models: string[];
+}> {
   const root = await load(agentId);
   const visited = new Set([agentId]);
   const descendants: Array<{ slug: string; config: AgentConfig }> = [];
@@ -191,7 +206,10 @@ export async function computeAgentVersion(
     frontier = configs.flatMap((config) => config.subAgents);
   }
   const snapshot = agentVersionSnapshot(root, descendants);
-  return { snapshot, hash: hashSnapshot(snapshot) };
+  const models = [root, ...descendants.map(({ config }) => config)].map(
+    ({ agent }) => agent.model,
+  );
+  return { snapshot, hash: hashSnapshot(snapshot), models };
 }
 
 async function loadConfig(
@@ -233,6 +251,9 @@ const currentVersion = (agentId: string, row?: AgentRow) =>
 
 export const agentVersionHash = async (agentId: string, row?: AgentRow) =>
   (await currentVersion(agentId, row)).hash;
+
+export const agentVersionModels = async (agentId: string, row?: AgentRow) =>
+  (await currentVersion(agentId, row)).models;
 
 export async function resolveAgentVersion(
   agentId: string,

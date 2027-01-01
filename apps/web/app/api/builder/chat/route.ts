@@ -14,7 +14,7 @@ const chatBodySchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const parsed = await parseBody(req, chatBodySchema);
+  const parsed = await parseBody(req, chatBodySchema, { anyCharacter: true });
   if ("error" in parsed) return parsed.error;
   const { agentId } = parsed.data;
 

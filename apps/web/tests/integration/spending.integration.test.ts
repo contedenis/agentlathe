@@ -30,7 +30,6 @@ let dbModule: typeof import("@agentlathe/db");
 let spending: typeof import("../../lib/spending");
 let groups: typeof import("../../lib/queries-groups");
 let usersModule: typeof import("../../lib/queries-users");
-let emptyStats: import("@agentlathe/runner").AgentRunStats;
 
 let counter = 0;
 
@@ -49,7 +48,7 @@ async function person(monthlyLimitUsd: number | null = null) {
 }
 
 const spend = (payer: { userId: string }, costUsd: number) =>
-  spending.recordSpending(payer, "priced", { ...emptyStats, costUsd });
+  spending.recordSpending(payer, { costUsd, unpricedRuns: 0 });
 
 const listed = async ({ userId }: { userId: string }) =>
   (await usersModule.listUsers()).find((user) => user.id === userId);
@@ -67,22 +66,6 @@ describe("monthly spending (requires Docker)", () => {
     spending = await import("../../lib/spending");
     groups = await import("../../lib/queries-groups");
     usersModule = await import("../../lib/queries-users");
-    emptyStats = {
-      steps: 1,
-      toolCalls: 0,
-      inputTokens: null,
-      cachedInputTokens: null,
-      outputTokens: null,
-      costUsd: null,
-      approvalsRequested: 0,
-      approvalsGranted: 0,
-      calls: [],
-      mcpFailures: [],
-      warnings: [],
-      memorySeen: [],
-      memoryWrites: [],
-      subAgents: [],
-    };
   }, 60000);
 
   afterAll(async () => {
@@ -114,14 +97,19 @@ describe("monthly spending (requires Docker)", () => {
   it("estimates a run whose provider reported no cost, and counts apart one without a price", async () => {
     const ana = await person();
     const tokens = {
-      ...emptyStats,
       inputTokens: 100,
       cachedInputTokens: 40,
       outputTokens: 10,
     };
-    await spending.recordSpending(ana, "priced", tokens);
-    await spending.recordSpending(ana, "unknown", tokens);
-    await spending.recordSpending(ana, "unknown", emptyStats);
+    for (const unreported of [
+      [{ model: "priced", tokens }],
+      [{ model: "unknown", tokens }],
+      [],
+    ])
+      await spending.recordSpending(
+        ana,
+        await spending.costOf({ costUsd: null, unreported }),
+      );
 
     const row = await listed(ana);
     expect(row?.spentUsd).toBeCloseTo(60 * 0.01 + 40 * 0.001 + 10 * 0.02);

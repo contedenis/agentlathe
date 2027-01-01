@@ -3,7 +3,7 @@ import {
   PostgreSqlContainer,
   type StartedPostgreSqlContainer,
 } from "@testcontainers/postgresql";
-import { eq, inArray } from "drizzle-orm";
+import { eq, getTableColumns, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
@@ -139,13 +139,40 @@ describe("seedRuns (requires Docker)", () => {
 
   it("gives Ticket classifier test cases once, with a result for its draft", async () => {
     const { seedRuns } = await import("../../src/seed-runs");
-    const before = await db.select().from(schema.testCases);
+    const casesOfClassifier = () =>
+      db
+        .select(getTableColumns(schema.testCases))
+        .from(schema.testCases)
+        .innerJoin(
+          schema.agents,
+          eq(schema.agents.id, schema.testCases.agentId),
+        )
+        .where(eq(schema.agents.name, "Ticket classifier"));
+    const before = await casesOfClassifier();
     await seedRuns();
-    const cases = await db.select().from(schema.testCases);
-    expect(before).toHaveLength(4);
+    const cases = await casesOfClassifier();
+    expect(before).toHaveLength(6);
     expect(cases.map((row) => row.id).sort()).toEqual(
       before.map((row) => row.id).sort(),
     );
+    const written = cases.filter((row) => row.kind === "written");
+    expect(written).toHaveLength(2);
+    for (const row of written)
+      expect(row).toMatchObject({
+        sourceRunId: null,
+        failureId: null,
+        output: null,
+        question: expect.any(String),
+      });
+
+    const [tool] = await db
+      .select({ id: schema.tools.id })
+      .from(schema.tools)
+      .where(eq(schema.tools.name, "Check service status"));
+    const saved = cases.flatMap((row) => row.savedCalls as unknown[]);
+    expect(saved.length).toBeGreaterThan(0);
+    for (const call of saved)
+      expect(call).toMatchObject({ origin: { toolId: tool.id } });
 
     const [run] = await db.select().from(schema.testRuns);
     const results = await db.select().from(schema.testResults);
@@ -165,13 +192,18 @@ describe("seedRuns (requires Docker)", () => {
       "fail",
       "pass",
       "pass",
+      "pass",
+      "pass",
     ]);
     expect(verdictsOf(run.draftVersionId)).toEqual([
       "pass",
       "pass",
       "fail",
       "pass",
+      "pass",
+      "pass",
     ]);
+    for (const result of results) expect(result.costUsd).toBeGreaterThan(0);
     const [draft] = await db.select().from(schema.agentDrafts);
     expect(draft.updatedAt.getTime()).toBeLessThanOrEqual(
       run.startedAt.getTime(),
@@ -191,6 +223,50 @@ describe("seedRuns (requires Docker)", () => {
         true,
       );
     }
+  });
+
+  it("gives an agent with no runs written cases, and corrects an MCP description, once", async () => {
+    const { seedDemo } = await import("../../src/seed-demo");
+    await seedDemo();
+    await seedDemo();
+
+    const analyst = await db.query.agents.findFirst({
+      where: eq(schema.agents.name, "Repository analyst"),
+    });
+    if (!analyst) throw new Error("Repository analyst was not seeded");
+    const written = await db
+      .select()
+      .from(schema.testCases)
+      .where(eq(schema.testCases.agentId, analyst.id));
+    expect(written.map((row) => row.kind)).toEqual([
+      "written",
+      "written",
+      "written",
+    ]);
+    const runs = await db
+      .select({ id: schema.agentRuns.id })
+      .from(schema.agentRuns)
+      .where(eq(schema.agentRuns.agentId, analyst.id));
+    expect(runs).toEqual([]);
+    const results = await db
+      .select()
+      .from(schema.testResults)
+      .where(
+        inArray(
+          schema.testResults.testCaseId,
+          written.map((row) => row.id),
+        ),
+      );
+    expect(results).toEqual([]);
+
+    const marks = await db.select().from(schema.mcpToolMarks);
+    expect(marks).toEqual([
+      expect.objectContaining({
+        toolName: "ask_response-writer",
+        readOnly: null,
+        description: expect.stringContaining("reply the customer will read"),
+      }),
+    ]);
   });
 
   it("gives the demo agents a scripted skill, and their runs transcripts, verdicts and open notes", async () => {

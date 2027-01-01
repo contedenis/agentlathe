@@ -75,6 +75,7 @@ export type RunCosts = {
   unreportedInputTokens: number;
   unreportedCachedInputTokens: number;
   unreportedOutputTokens: number;
+  unmeasuredRuns: number;
 };
 
 const estimateUnreported = (
@@ -97,9 +98,9 @@ export function costUsd(
   costs: RunCosts,
 ): number | null {
   const estimate = estimateUnreported(models, modelId, costs);
-  return costs.reportedCostUsd === null
-    ? estimate
-    : costs.reportedCostUsd + (estimate ?? 0);
+  if (costs.reportedCostUsd !== null)
+    return costs.reportedCostUsd + (estimate ?? 0);
+  return costs.unmeasuredRuns > 0 && !hasUnreported(costs) ? null : estimate;
 }
 
 export function isCostPartial(
@@ -107,10 +108,11 @@ export function isCostPartial(
   modelId: string | null,
   costs: RunCosts,
 ): boolean {
+  if (costUsd(models, modelId, costs) === null) return false;
   return (
-    costs.reportedCostUsd !== null &&
-    hasUnreported(costs) &&
-    estimateUnreported(models, modelId, costs) === null
+    costs.unmeasuredRuns > 0 ||
+    (hasUnreported(costs) &&
+      estimateUnreported(models, modelId, costs) === null)
   );
 }
 
@@ -128,7 +130,8 @@ export function costSource(
     : priced.length > 0
       ? "partly reported by the provider, partly estimated"
       : "reported by the provider";
-  return priced.length < rest.length
+  return priced.length < rest.length ||
+    agents.some((agent) => agent.unmeasuredRuns > 0)
     ? `${source}; some runs have no price`
     : source;
 }
@@ -142,9 +145,10 @@ export function estimateCostUsd(
   const model = models.find((candidate) => candidate.id === modelId);
   if (!model || model.promptPrice === null || model.completionPrice === null)
     return null;
+  const cached = Math.min(tokens.cachedInputTokens, tokens.inputTokens);
   return (
-    (tokens.inputTokens - tokens.cachedInputTokens) * model.promptPrice +
-    tokens.cachedInputTokens * (model.cachedPromptPrice ?? model.promptPrice) +
+    (tokens.inputTokens - cached) * model.promptPrice +
+    cached * (model.cachedPromptPrice ?? model.promptPrice) +
     tokens.outputTokens * model.completionPrice
   );
 }

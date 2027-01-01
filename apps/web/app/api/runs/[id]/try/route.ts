@@ -37,7 +37,7 @@ export async function POST(
   const { id } = await params;
   if (!isUuid(id)) return fail("Invalid id.", 400);
 
-  const parsed = await parseBody(req, trySchema);
+  const parsed = await parseBody(req, trySchema, { anyCharacter: true });
   if ("error" in parsed) return parsed.error;
 
   let paused: UIMessage[] = [];

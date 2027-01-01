@@ -16,6 +16,7 @@ import {
   useMcpToolDiscovery,
 } from "@/lib/use-mcp-tool-discovery";
 import { cn } from "@/lib/utils";
+import { McpDescriptionDialog } from "./mcp-description-dialog";
 
 function SectionLabel({
   label,
@@ -33,7 +34,10 @@ function SectionLabel({
 }
 
 type CatalogItem = { id: string; name: string };
-type McpServerItem = CatalogItem & { readOnlyTools: string[] };
+type McpServerItem = CatalogItem & {
+  readOnlyTools: string[];
+  toolDescriptions: Map<string, string>;
+};
 export type McpToolSelection = {
   serverId: string;
   toolName: string;
@@ -105,10 +109,12 @@ function McpServerSection({
   );
   const selectedForServer = mcpTools.filter((t) => t.serverId === server.id);
   const [readOnlyTools, setReadOnlyTools] = useState(server.readOnlyTools);
-  const [loadedMarks, setLoadedMarks] = useState(server.readOnlyTools);
-  if (loadedMarks !== server.readOnlyTools) {
-    setLoadedMarks(server.readOnlyTools);
+  const [descriptions, setDescriptions] = useState(server.toolDescriptions);
+  const [loadedServer, setLoadedServer] = useState(server);
+  if (loadedServer !== server) {
+    setLoadedServer(server);
     setReadOnlyTools(server.readOnlyTools);
+    setDescriptions(server.toolDescriptions);
   }
   const [marking, setMarking] = useState(false);
   const saidToRead = tools
@@ -138,6 +144,15 @@ function McpServerSection({
     } finally {
       setMarking(false);
     }
+  }
+
+  function describe(toolName: string, correction: string | null) {
+    setDescriptions((current) => {
+      const next = new Map(current);
+      if (correction === null) next.delete(toolName);
+      else next.set(toolName, correction);
+      return next;
+    });
   }
 
   function isMcpToolSelected(toolName: string) {
@@ -214,13 +229,19 @@ function McpServerSection({
               return filtered.map((tool) => {
                 const inputId = `mcp-${server.id}-${tool.name}`;
                 return (
-                  <div key={tool.name} className="flex items-center gap-2">
+                  <div
+                    key={tool.name}
+                    className="flex min-w-0 items-center gap-2"
+                  >
                     <Checkbox
                       id={inputId}
                       checked={isMcpToolSelected(tool.name)}
                       onCheckedChange={() => toggleMcpTool(tool.name)}
                     />
-                    <Label htmlFor={inputId} className="font-normal">
+                    <Label
+                      htmlFor={inputId}
+                      className="min-w-0 leading-snug font-normal [overflow-wrap:anywhere]"
+                    >
                       {tool.name}
                     </Label>
                   </div>
@@ -238,9 +259,9 @@ function McpServerSection({
               <Badge
                 key={selection.toolName}
                 variant={selection.needsApproval ? "default" : "secondary"}
-                className="gap-1"
+                className="max-w-full gap-1"
               >
-                {selection.toolName}
+                <span className="truncate">{selection.toolName}</span>
                 <button
                   type="button"
                   aria-label={`Toggle approval for ${selection.toolName}`}
@@ -279,6 +300,15 @@ function McpServerSection({
                     )}
                   />
                 </button>
+                <McpDescriptionDialog
+                  server={server}
+                  toolName={selection.toolName}
+                  offered={state.status === "ready" ? state.tools : null}
+                  correction={descriptions.get(selection.toolName) ?? null}
+                  onSaved={(correction) =>
+                    describe(selection.toolName, correction)
+                  }
+                />
                 <button
                   type="button"
                   aria-label={`Remove ${selection.toolName}`}
@@ -292,10 +322,11 @@ function McpServerSection({
           <p className="text-xs text-muted-foreground">
             Click the shield to require approval before a tool runs. Highlighted
             tools ask first. Click the eye if a tool only reads, so test cases
-            can call it: that is saved at once, for every agent.
+            can call it, and the pencil to correct the description the agent
+            gets: both are saved at once, for every agent.
           </p>
           {saidToRead.length > 0 && (
-            <p className="flex flex-wrap items-center gap-2 text-xs">
+            <p className="flex flex-wrap items-center gap-2 text-xs [overflow-wrap:anywhere]">
               The server says these only read: {saidToRead.join(", ")}.
               <Button
                 type="button"

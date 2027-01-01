@@ -21,6 +21,17 @@ const SOURCE_NOTE: Record<TestAnswer["sources"][string], string> = {
   simulated: "Simulated: nothing was called",
 };
 
+function Text({ label, children }: { label: string; children: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 text-sm">
+      <dt className="text-xs font-semibold">{label}</dt>
+      <dd className="break-words whitespace-pre-wrap text-muted-foreground">
+        {children}
+      </dd>
+    </div>
+  );
+}
+
 function Side({
   title,
   answer,
@@ -39,8 +50,9 @@ function Side({
         <h4 className="text-xs font-semibold">{title}</h4>
         {answer && (
           <span className="font-mono text-[11px] text-muted-foreground">
-            {(answer.durationMs / 1000).toFixed(1)}s ·{" "}
-            {answer.tokens.toLocaleString("en-US")} tokens
+            {(answer.durationMs / 1000).toFixed(1)}s
+            {answer.tokens !== null &&
+              ` · ${answer.tokens.toLocaleString("en-US")} tokens`}
           </span>
         )}
       </div>
@@ -68,7 +80,11 @@ function NewAnswer({
         <Answer messages={answer.messages} noteFor={noteFor} />
       ) : (
         <p className="text-sm text-muted-foreground">
-          {error ? `It could not run: ${error}` : "No answer."}
+          {error
+            ? `It could not run: ${error}`
+            : answer
+              ? "No answer."
+              : "Not run yet."}
         </p>
       )}
     </Side>
@@ -145,6 +161,7 @@ export function TestCaseDetails({
   const answered = `${testCase.published?.answeredAt} ${testCase.draft?.answeredAt}`;
   const side = withDraft ? "draft" : "published";
   const result = testCase[side];
+  const written = testCase.kind === "written";
 
   useEffect(() => {
     if (!answered) return;
@@ -181,9 +198,25 @@ export function TestCaseDetails({
         <p className="text-sm text-muted-foreground">Loading…</p>
       )}
       {detail && (
-        <div className="grid gap-3 lg:grid-cols-2">
+        <dl className="flex flex-col gap-2 empty:hidden">
+          {detail.message !== testCase.message && (
+            <Text label="Whole message">{detail.message}</Text>
+          )}
+          {detail.passDescription && (
+            <Text label="Passes when">{detail.passDescription}</Text>
+          )}
+          {detail.failDescription && (
+            <Text label="Fails when">{detail.failDescription}</Text>
+          )}
+        </dl>
+      )}
+      {detail && written && !detail.published && !detail.draft && (
+        <p className="text-sm text-muted-foreground">Not run yet.</p>
+      )}
+      {detail && (
+        <div className="grid gap-3 empty:hidden lg:grid-cols-2">
           {(testCase.kind === "good" ||
-            (!detail.published && !detail.draft)) && (
+            (!written && !detail.published && !detail.draft)) && (
             <div className="min-w-0 lg:col-span-2">
               <Side title="Original answer">
                 <Answer messages={detail.original} />
@@ -221,7 +254,11 @@ export function TestCaseDetails({
           redirectTo={`/agents/${agentId}?tab=evaluation`}
           size="sm"
           subtle
-          description="This deletes its copy of the conversation. The run it came from stays. It cannot be undone."
+          description={
+            written
+              ? "This deletes its message, its question and the answers it got. It cannot be undone."
+              : "This deletes its copy of the conversation. The run it came from stays. It cannot be undone."
+          }
         />
       </div>
     </div>

@@ -6,10 +6,11 @@ import {
   type UIMessage,
 } from "@agentlathe/runner/chat-ui";
 import { useChat } from "@ai-sdk/react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { CheckIcon, PlusIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { WrittenCaseDraft } from "@/app/api/agents/[id]/test-cases/schema";
 import { Composer } from "@/components/ai-elements/composer";
 import {
   Conversation,
@@ -36,6 +37,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { WrittenCasesDialog } from "@/components/written-cases-dialog";
 import {
   type AgentChanges,
   type AgentDraft,
@@ -45,6 +47,7 @@ import {
   type ScheduleProposal,
   type SkillProposal,
   skillProposalBody,
+  type TestCasesProposal,
 } from "@/lib/builder/proposal";
 import { diffText } from "@/lib/version-diff";
 
@@ -59,10 +62,12 @@ const LOOKUP_LABEL: Record<string, string> = {
   get_run_transcript: "Read a run",
 };
 
-function storedMessages(key: string): UIMessage[] {
+const savedKey = (storageKey: string) => `${storageKey}:saved`;
+
+function storedList<T>(key: string): T[] {
   try {
     const stored = window.sessionStorage.getItem(key);
-    return stored ? (JSON.parse(stored) as UIMessage[]) : [];
+    return stored ? (JSON.parse(stored) as T[]) : [];
   } catch {
     return [];
   }
@@ -78,12 +83,14 @@ function ProposalCard({
   title,
   action,
   onAction,
+  saved = false,
   children,
 }: {
   kind: string;
   title: string;
   action: string;
   onAction: () => void;
+  saved?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -98,9 +105,16 @@ function ProposalCard({
         <h3 className="text-[13.5px] font-semibold">{title}</h3>
       </header>
       {children}
-      <Button size="sm" className="self-start" onClick={onAction}>
-        {action}
-      </Button>
+      {saved ? (
+        <p className="flex items-center gap-1.5 font-medium text-success">
+          <CheckIcon aria-hidden className="size-4" />
+          Saved
+        </p>
+      ) : (
+        <Button size="sm" className="self-start" onClick={onAction}>
+          {action}
+        </Button>
+      )}
     </section>
   );
 }
@@ -205,10 +219,12 @@ export function changedFields(
   return changed;
 }
 
-type OpenForm =
+type OpenForm = { proposal: string } & (
   | { kind: "skill"; draft: Omit<SkillFormValues, "id"> }
   | { kind: "schedule"; draft: ScheduleDraft }
-  | { kind: "criterion"; draft: CriterionDraft };
+  | { kind: "criterion"; draft: CriterionDraft }
+  | { kind: "cases"; draft: WrittenCaseDraft[] }
+);
 
 export function BuilderPanel({
   open,
@@ -247,9 +263,11 @@ export function BuilderPanel({
   const isBusy = status === "submitted" || status === "streaming";
 
   const [restoredKey, setRestoredKey] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string[]>([]);
 
   useEffect(() => {
-    setMessages(storedMessages(storageKey));
+    setMessages(storedList<UIMessage>(storageKey));
+    setSaved(storedList<string>(savedKey(storageKey)));
     setRestoredKey(storageKey);
   }, [storageKey, setMessages]);
 
@@ -257,6 +275,14 @@ export function BuilderPanel({
     if (isBusy || restoredKey !== storageKey) return;
     window.sessionStorage.setItem(storageKey, JSON.stringify(messages));
   }, [messages, isBusy, storageKey, restoredKey]);
+
+  function keepSaved(proposals: string[]) {
+    setSaved(proposals);
+    window.sessionStorage.setItem(
+      savedKey(storageKey),
+      JSON.stringify(proposals),
+    );
+  }
 
   function handleSend() {
     const text = input.trim();
@@ -333,10 +359,15 @@ export function BuilderPanel({
         <ProposalCard
           key={key}
           kind="Proposed skill"
+          saved={saved.includes(key)}
           title={proposal.name}
           action="Open in form"
           onAction={() =>
-            setForm({ kind: "skill", draft: skillProposalBody(proposal) })
+            setForm({
+              proposal: key,
+              kind: "skill",
+              draft: skillProposalBody(proposal),
+            })
           }
         >
           <p className="text-muted-foreground">{proposal.description}</p>
@@ -351,10 +382,12 @@ export function BuilderPanel({
         <ProposalCard
           key={key}
           kind="Proposed schedule"
+          saved={saved.includes(key)}
           title={proposal.name}
           action="Open in form"
           onAction={() =>
             setForm({
+              proposal: key,
               kind: "schedule",
               draft: {
                 agentId: agent.id,
@@ -387,9 +420,43 @@ export function BuilderPanel({
           kind="Proposed criterion"
           title={proposal.question}
           action="Open in form"
-          onAction={() => setForm({ kind: "criterion", draft: proposal })}
+          saved={saved.includes(key)}
+          onAction={() =>
+            setForm({ proposal: key, kind: "criterion", draft: proposal })
+          }
         >
           <Rationale>{proposal.rationale}</Rationale>
+        </ProposalCard>
+      );
+    }
+    if (name === "propose_test_cases" && agent) {
+      const { cases, rationale } = part.input as TestCasesProposal;
+      return (
+        <ProposalCard
+          key={key}
+          kind="Proposed test cases"
+          title={`${cases.length} ${cases.length === 1 ? "case" : "cases"} for ${agent.name}`}
+          action={cases.length === 1 ? "Review the case" : "Review the cases"}
+          saved={saved.includes(key)}
+          onAction={() =>
+            setForm({ proposal: key, kind: "cases", draft: cases })
+          }
+        >
+          <ul className="flex flex-col gap-2">
+            {cases.map(({ message, question }, index) => (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: a proposal never changes
+                key={index}
+                className="flex flex-col gap-0.5 border-l-2 pl-2"
+              >
+                <span className="line-clamp-4 break-words">{message}</span>
+                <span className="line-clamp-4 break-words text-muted-foreground">
+                  {question}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <Rationale>{rationale}</Rationale>
         </ProposalCard>
       );
     }
@@ -410,10 +477,16 @@ export function BuilderPanel({
   }
 
   const closeForm = () => setForm(null);
+  const markSaved = () => form && keepSaved([...saved, form.proposal]);
 
   return (
     <>
-      <Sheet open={open} onOpenChange={onOpenChange}>
+      <Sheet
+        open={open}
+        onOpenChange={(next, details) =>
+          form ? details.cancel() : onOpenChange(next)
+        }
+      >
         <SheetContent
           side="right"
           showCloseButton={false}
@@ -434,6 +507,7 @@ export function BuilderPanel({
                 className="text-muted-foreground"
                 onClick={() => {
                   setMessages([]);
+                  keepSaved([]);
                   clearError();
                 }}
               >
@@ -459,7 +533,7 @@ export function BuilderPanel({
                     <ConversationEmptyState
                       description={
                         agent
-                          ? `Ask for a change to ${agent.name}, a schedule or criteria for it, or to improve it from the notes and verdicts on its runs.`
+                          ? `Ask for a change to ${agent.name}, a schedule, criteria or test cases for it, or to improve it from the notes and verdicts on its runs.`
                           : "Say what the agent is for. The builder knows this instance's tools, skills, MCP servers, knowledge and agents, and proposes a configuration you load into the form."
                       }
                     />
@@ -508,7 +582,7 @@ export function BuilderPanel({
                 footnote={
                   <>
                     {agent
-                      ? "This agent's configuration, and the notes, verdicts and runs the builder reads, are sent to the builder's model with the names and descriptions of what this instance has."
+                      ? "This agent's configuration and written test cases, and the notes, verdicts and runs the builder reads, are sent to the builder's model with the names and descriptions of what this instance has."
                       : "Names and descriptions of what this instance has are sent to the builder's model."}{" "}
                     Conversations are not recorded.
                   </>
@@ -538,6 +612,7 @@ export function BuilderPanel({
             <SkillForm
               draft={form.draft}
               onSuccess={() => {
+                markSaved();
                 closeForm();
                 router.refresh();
               }}
@@ -553,12 +628,21 @@ export function BuilderPanel({
             onOpenChange={(next) => !next && closeForm()}
             draft={form?.kind === "schedule" ? form.draft : undefined}
             agents={[{ id: agent.id, name: agent.name }]}
+            onSaved={markSaved}
           />
           <CriterionDialog
             agentId={agent.id}
             open={form?.kind === "criterion"}
             onOpenChange={(next) => !next && closeForm()}
             draft={form?.kind === "criterion" ? form.draft : null}
+            onSaved={markSaved}
+          />
+          <WrittenCasesDialog
+            agentId={agent.id}
+            open={form?.kind === "cases"}
+            onOpenChange={(next) => !next && closeForm()}
+            draft={form?.kind === "cases" ? form.draft : null}
+            onSaved={markSaved}
           />
         </>
       )}

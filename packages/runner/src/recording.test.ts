@@ -74,7 +74,7 @@ const executionEnd = (
 
 describe("createRunStatsCollector — one producer for every transport", () => {
   it("an executed call records kind, duration and ok status", () => {
-    const collector = createRunStatsCollector(toolKinds);
+    const collector = createRunStatsCollector(toolKinds, "test/model");
     hooksOf(collector).onToolExecutionEnd(executionEnd("fetch_data"));
 
     expect(collector.snapshot()).toMatchObject({
@@ -86,7 +86,7 @@ describe("createRunStatsCollector — one producer for every transport", () => {
   });
 
   it("a tool-error output records status error", () => {
-    const collector = createRunStatsCollector(toolKinds);
+    const collector = createRunStatsCollector(toolKinds, "test/model");
     hooksOf(collector).onToolExecutionEnd(
       executionEnd("gh__list_issues", { type: "tool-error" }),
     );
@@ -98,7 +98,7 @@ describe("createRunStatsCollector — one producer for every transport", () => {
   });
 
   it("a load_skill call records the skill name from its input", () => {
-    const collector = createRunStatsCollector(toolKinds);
+    const collector = createRunStatsCollector(toolKinds, "test/model");
     hooksOf(collector).onToolExecutionEnd(
       executionEnd("load_skill", { input: { name: "Support tone" } }),
     );
@@ -110,7 +110,7 @@ describe("createRunStatsCollector — one producer for every transport", () => {
   });
 
   it("steps accumulate counts and token usage", () => {
-    const collector = createRunStatsCollector(toolKinds);
+    const collector = createRunStatsCollector(toolKinds, "test/model");
     hooksOf(collector).onStepEnd({
       usage: {
         inputTokens: 100,
@@ -137,7 +137,7 @@ describe("createRunStatsCollector — one producer for every transport", () => {
   });
 
   it("adds up the cost the provider reports, with what the person pays upstream on their own key", () => {
-    const collector = createRunStatsCollector(toolKinds);
+    const collector = createRunStatsCollector(toolKinds, "test/model");
     const step = (raw: object) =>
       hooksOf(collector).onStepEnd({ usage: { raw }, content: [] });
     step({
@@ -155,8 +155,53 @@ describe("createRunStatsCollector — one producer for every transport", () => {
     expect(collector.snapshot().costUsd).toBeCloseTo(1.3);
   });
 
+  it("keeps the usage of each step nobody put a valid cost to, with its model", () => {
+    const collector = createRunStatsCollector(toolKinds, "test/model");
+    const step = (raw: object, inputTokens?: number, cacheReadTokens = 0) =>
+      hooksOf(collector).onStepEnd({
+        usage: {
+          ...(inputTokens !== undefined && {
+            inputTokens,
+            inputTokenDetails: { cacheReadTokens },
+            outputTokens: 5,
+          }),
+          raw,
+        },
+        content: [],
+      });
+    step({ cost: 0.5 }, 10);
+    step({ cost: 0 }, 10);
+    step({ cost: -1 }, 20);
+    step({ cost: Number.POSITIVE_INFINITY }, 30);
+    step({ cost: Number.NaN }, 40, 100);
+    step(
+      {
+        cost: 0.1,
+        is_byok: true,
+        cost_details: { upstream_inference_cost: -1 },
+      },
+      50,
+    );
+    step({});
+
+    const { costUsd, cachedInputTokens, unreported } = collector.snapshot();
+    expect(costUsd).toBe(0.5);
+    expect(cachedInputTokens).toBe(40);
+    const usage = (inputTokens: number, cached = 0) => ({
+      model: "test/model",
+      tokens: { inputTokens, cachedInputTokens: cached, outputTokens: 5 },
+    });
+    expect(unreported).toEqual([
+      usage(20),
+      usage(30),
+      usage(40, 40),
+      usage(50),
+      { model: "test/model", tokens: null },
+    ]);
+  });
+
   it("tokens stay null when the provider reports no usage", () => {
-    const collector = createRunStatsCollector(toolKinds);
+    const collector = createRunStatsCollector(toolKinds, "test/model");
     hooksOf(collector).onStepEnd({ usage: {}, content: [] });
 
     expect(collector.snapshot()).toMatchObject({
@@ -168,7 +213,7 @@ describe("createRunStatsCollector — one producer for every transport", () => {
   });
 
   it("denied approvals surface as denied calls via the execution-denied output", () => {
-    const collector = createRunStatsCollector(toolKinds);
+    const collector = createRunStatsCollector(toolKinds, "test/model");
     hooksOf(collector).onStepEnd({
       usage: {},
       content: [
@@ -187,7 +232,7 @@ describe("createRunStatsCollector — one producer for every transport", () => {
   });
 
   it("approval requests are counted, automatic ones are not", () => {
-    const collector = createRunStatsCollector(toolKinds);
+    const collector = createRunStatsCollector(toolKinds, "test/model");
     hooksOf(collector).onStepEnd({
       usage: {},
       content: [
@@ -201,7 +246,7 @@ describe("createRunStatsCollector — one producer for every transport", () => {
   });
 
   it("a call cut with its run records status interrupted", () => {
-    const collector = createRunStatsCollector(toolKinds);
+    const collector = createRunStatsCollector(toolKinds, "test/model");
     const event = executionEnd("fetch_data", { type: "tool-error" });
     hooksOf(collector).onToolExecutionEnd({
       ...event,
@@ -214,7 +259,7 @@ describe("createRunStatsCollector — one producer for every transport", () => {
   });
 
   it("snapshot returns a copy: later events do not mutate earlier snapshots", () => {
-    const collector = createRunStatsCollector(toolKinds);
+    const collector = createRunStatsCollector(toolKinds, "test/model");
     const before = collector.snapshot();
     hooksOf(collector).onToolExecutionEnd(executionEnd("fetch_data"));
 
@@ -240,6 +285,7 @@ describe("addChildRunStats — folding a sub-agent into its parent", () => {
       cachedInputTokens: 4,
       outputTokens: 5,
       costUsd: 0.5,
+      unreported: [{ model: "test/child", tokens: null }],
       approvalsRequested: 9,
       calls: [{ kind: "tool", name: "inner" }],
     });
@@ -251,6 +297,7 @@ describe("addChildRunStats — folding a sub-agent into its parent", () => {
       cachedInputTokens: 4,
       outputTokens: 5,
       costUsd: 0.5,
+      unreported: [{ model: "test/child", tokens: null }],
       approvalsRequested: 1,
     });
     expect(target.calls).toHaveLength(1);

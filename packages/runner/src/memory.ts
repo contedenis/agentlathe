@@ -12,6 +12,7 @@ import {
   readPartition,
   readPartitionAt,
   SECRET_ENV_PREFIX,
+  type TestCaseMemory,
 } from "@agentlathe/db";
 import { type Tool, tool } from "ai";
 import { z } from "zod";
@@ -68,6 +69,23 @@ export function renderMemorySection(stores: MemoryStoreView[]): string {
     ].join("\n");
   });
   return ["## Memory", MEMORY_FRAMING, ...sections].join("\n\n");
+}
+
+export async function emptyMemoryCopy(
+  agentId: string,
+  subject: string,
+): Promise<TestCaseMemory[]> {
+  const [store] = await loadMemoryStores(agentId);
+  if (!store) return [];
+  return [
+    {
+      storeId: store.id,
+      partitionKey:
+        store.scope === "agent" ? agentId : (store.expectedKey ?? subject),
+      revision: 0,
+      entries: [],
+    },
+  ];
 }
 
 export async function loadMemory(

@@ -231,3 +231,35 @@ export const criterionProposalSchema = z.object({
 });
 
 export type CriterionProposal = z.infer<typeof criterionProposalSchema>;
+
+export const testCasesProposalSchema = z.object({
+  cases: z
+    .array(
+      z.object({
+        message: z
+          .string()
+          .describe(
+            "What the person says to the agent, in their own words: one message that makes sense on its own. At most 2,000 characters, and every detail in it made up.",
+          ),
+        question: z
+          .string()
+          .describe(
+            "A yes/no question a judge can answer from the agent's answer and its tool calls, where yes means it did well.",
+          ),
+        passDescription: z
+          .string()
+          .describe(
+            "Required. What an answer that deserves a yes does, concretely: what it says, asks or looks up. Do not just repeat the question.",
+          ),
+        failDescription: z
+          .string()
+          .describe(
+            "Required. What an answer that deserves a no does, concretely: the mistake to catch, not just the opposite of passDescription.",
+          ),
+      }),
+    )
+    .describe("From 1 to 10 cases."),
+  rationale: z.string().describe("What the cases cover, in a sentence or two."),
+});
+
+export type TestCasesProposal = z.infer<typeof testCasesProposalSchema>;

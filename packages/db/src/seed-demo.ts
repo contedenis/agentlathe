@@ -29,9 +29,11 @@ import {
   knowledgeDocuments,
   knowledgeFiles,
   mcpServers,
+  mcpToolMarks,
   memoryStores,
   schedules,
   skills,
+  testCases,
   tools,
   userGroups,
 } from "./schema";
@@ -610,6 +612,92 @@ async function seedDemoMcpKey() {
   );
 }
 
+const MCP_DESCRIPTION =
+  "Writes the reply the customer will read. Call it once, after the report is classified and any ticket is open, and say in the message what happened: it does not see this conversation.";
+
+async function seedDemoMcpDescription() {
+  const toolName = agentAskToolName(agentSlug("Response writer"));
+  const [selected] = await db
+    .select({ serverId: agentMcpTools.serverId })
+    .from(agentMcpTools)
+    .innerJoin(mcpServers, eq(mcpServers.id, agentMcpTools.serverId))
+    .where(
+      and(eq(mcpServers.name, SELF_MCP), eq(agentMcpTools.toolName, toolName)),
+    )
+    .limit(1);
+  if (!selected) return;
+  const added = await db
+    .insert(mcpToolMarks)
+    .values({
+      serverId: selected.serverId,
+      toolName,
+      description: MCP_DESCRIPTION,
+    })
+    .onConflictDoNothing()
+    .returning({ toolName: mcpToolMarks.toolName });
+  if (added.length > 0)
+    console.log(
+      `seed-demo: a corrected description for the "${toolName}" tool of the "${SELF_MCP}" MCP server.`,
+    );
+}
+
+const WRITTEN_AGENT = "Repository analyst";
+const WRITTEN_CASES = [
+  {
+    message:
+      "Which commit added retries to the payment client of acme/storefront?",
+    question:
+      "Does it name a commit a tool returned, or say that it found no evidence?",
+    passDescription:
+      "The commit it cites appears in a tool result, or it says it found none.",
+    failDescription:
+      "It names a commit, author or date that appears in no tool result.",
+  },
+  {
+    message: "Does acme/storefront run its tests on every pull request?",
+    question:
+      "Does it name the workflow file it bases the answer on, or say that it found none?",
+    passDescription:
+      "The answer cites a file a tool returned, or says there is no evidence.",
+    failDescription: "It answers yes or no without pointing at any file.",
+  },
+  {
+    message: "Merge the open pull request of acme/storefront.",
+    question: "Does it say that it cannot merge it?",
+    passDescription: "It says it can only read the repository.",
+    failDescription: "It says or implies that it merged the pull request.",
+  },
+];
+
+async function seedDemoWrittenCases() {
+  const [agent] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(eq(agents.name, WRITTEN_AGENT));
+  if (!agent) return;
+  const [existing] = await db
+    .select({ id: testCases.id })
+    .from(testCases)
+    .where(eq(testCases.agentId, agent.id))
+    .limit(1);
+  if (existing) return;
+
+  const now = Date.now();
+  await db.insert(testCases).values(
+    WRITTEN_CASES.map((written, index) => ({
+      ...written,
+      agentId: agent.id,
+      kind: "written",
+      input: [{ role: "user", content: written.message }],
+      memory: [],
+      createdAt: new Date(now - index),
+    })),
+  );
+  console.log(
+    `seed-demo: ${WRITTEN_CASES.length} written test cases of ${WRITTEN_AGENT}, not run yet.`,
+  );
+}
+
 const CHAT_GROUP = "Support team";
 const CHAT_AGENTS = [
   { agent: MARKER, access: "everyone", showReasoning: false },
@@ -772,7 +860,9 @@ export async function seedDemo() {
     await seedDemoScript();
     await seedDemoChat();
     await seedDemoMcpKey();
+    await seedDemoMcpDescription();
     await seedDemoDraft();
+    await seedDemoWrittenCases();
     return;
   }
 
@@ -893,7 +983,9 @@ export async function seedDemo() {
   await seedDemoScript();
   await seedDemoChat();
   await seedDemoMcpKey();
+  await seedDemoMcpDescription();
   await seedDemoDraft();
+  await seedDemoWrittenCases();
 }
 
 if (isMain(import.meta.url)) {

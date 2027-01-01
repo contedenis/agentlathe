@@ -37,8 +37,14 @@ export function testTools(
   nested: boolean,
 ): ToolSet {
   const recordedFor = takeRecorded(nested ? [] : calls.recorded);
-  const savedFor = (call: { toolName: string; input: unknown }) =>
-    calls.saved.find((saved) => callKey(saved) === callKey(call))?.result;
+  const savedKey = ({
+    toolName,
+    input,
+    origin,
+  }: Omit<RecordedCall, "result">) =>
+    callKey({ toolName, input: [origin, input] });
+  const savedFor = (call: Omit<RecordedCall, "result">) =>
+    calls.saved.find((saved) => savedKey(saved) === savedKey(call))?.result;
 
   return Object.fromEntries(
     Object.entries(tools).map(([toolName, tool]) => {
@@ -66,7 +72,7 @@ export function testTools(
               });
             const known =
               recordedFor({ toolCallId, toolName, input }) ??
-              savedFor({ toolName, input });
+              savedFor({ toolName, input, origin });
             if (known) {
               note("saved");
               return known.type === "denied"
@@ -87,6 +93,7 @@ export function testTools(
               calls.saved.push({
                 toolName,
                 input,
+                origin,
                 result: { type: "output", output },
               });
             return output;

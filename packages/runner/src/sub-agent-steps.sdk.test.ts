@@ -1,6 +1,9 @@
+import { createMCPClient } from "@ai-sdk/mcp";
+import { jsonSchema, tool } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@ai-sdk/mcp", () => ({ createMCPClient: vi.fn() }));
 vi.mock("./memory", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./memory")>()),
   loadMemory: vi.fn(async () => ({ stores: [], seen: [], warnings: [] })),
@@ -25,7 +28,12 @@ vi.mock("@agentlathe/db", async (importOriginal) => ({
 import { db } from "@agentlathe/db";
 import { generateWithApprovals } from "./generate-with-approvals";
 import { buildProvider } from "./helpers";
-import { type AgentRow, loadAgentConfig, loadSubAgents } from "./loaders";
+import {
+  type AgentRow,
+  loadAgentConfig,
+  loadMcpServers,
+  loadSubAgents,
+} from "./loaders";
 import type { AgentRunStats } from "./recording";
 
 const agentRow = (id: string) =>
@@ -84,6 +92,7 @@ function scriptModels(scripts: Record<string, Array<Round | Error>>) {
   vi.mocked(buildProvider).mockImplementation(
     (id) => models.get(id) as unknown as ReturnType<typeof buildProvider>,
   );
+  return models;
 }
 
 const CHILDREN: Record<string, string[]> = {
@@ -150,6 +159,48 @@ describe("what a sub-agent did, against the real SDK", () => {
       "grandchild answer",
     );
     expect(JSON.stringify(output)).not.toContain("danger");
+  });
+
+  it("gives a sub-agent's model the corrected description of its MCP tool", async () => {
+    vi.mocked(loadMcpServers).mockImplementation(async (id) =>
+      id === "child"
+        ? [
+            {
+              id: "s1",
+              name: "orders",
+              serverUrl: "http://localhost/mcp",
+              authConfig: null,
+              toolNames: ["lookup"],
+              approvalToolNames: [],
+              marks: new Map([
+                ["lookup", { description: "Finds an order by its number." }],
+              ]),
+            },
+          ]
+        : [],
+    );
+    vi.mocked(createMCPClient).mockResolvedValue({
+      tools: async () => ({
+        lookup: tool({
+          description: "Lookup.",
+          inputSchema: jsonSchema({ type: "object" }),
+        }),
+      }),
+      close: async () => {},
+    } as unknown as Awaited<ReturnType<typeof createMCPClient>>);
+    const models = scriptModels({
+      parent: [calls("subagent_child", "p1", { task: "go" }), says("done")],
+      child: [says("child answer")],
+    });
+
+    await generateWithApprovals(agentRow("parent"), "go");
+
+    expect(models.get("child")?.doGenerateCalls[0].tools).toContainEqual(
+      expect.objectContaining({
+        name: "orders__lookup",
+        description: "Finds an order by its number.",
+      }),
+    );
   });
 
   it("keeps the steps a sub-agent finished before it failed", async () => {

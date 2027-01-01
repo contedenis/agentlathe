@@ -41,7 +41,7 @@ export function NameDialog({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!open || !trimmed) return;
     setPending(true);
     try {
       await onSubmit(trimmed);

@@ -111,4 +111,39 @@ describe("VersionConfigDialog", () => {
     ).toBeInTheDocument();
     expect(within(dialog).queryByText("Skills")).not.toBeInTheDocument();
   });
+
+  it("shows the corrected descriptions of a server's tools, and none when there are none", async () => {
+    const user = userEvent.setup();
+    const server = {
+      serverUrl: "https://mcp.example.com",
+      toolNames: ["search"],
+      approvalToolNames: [],
+    };
+    render(
+      <VersionConfigDialog
+        shortHash="aaaaaaaa"
+        config={readSnapshot({
+          ...before,
+          mcpServers: [
+            { ...server, name: "Plain" },
+            {
+              ...server,
+              name: "Corrected",
+              toolDescriptions: { search: "Finds an order by its number." },
+            },
+          ],
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "aaaaaaaa" }));
+
+    expect(screen.getAllByText(/Corrected description of/)).toHaveLength(1);
+    expect(
+      screen.getByText("Corrected description of search"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Finds an order by its number."),
+    ).toBeInTheDocument();
+  });
 });

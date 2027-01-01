@@ -1,4 +1,4 @@
-import { db, mcpServers } from "@agentlathe/db";
+import { db, mcpServers, mcpToolMarks } from "@agentlathe/db";
 import { discoverMcpTools } from "@agentlathe/runner";
 import { eq } from "drizzle-orm";
 import { getProviderModels } from "@/lib/provider-models";
@@ -48,16 +48,18 @@ export async function loadBuilderCatalog(excludeAgentId?: string) {
 export async function listMcpServerTools(
   serverId: string,
 ): Promise<Array<{ name: string; description?: string }>> {
-  const [server] = await db
-    .select()
-    .from(mcpServers)
-    .where(eq(mcpServers.id, serverId))
-    .limit(1);
+  const [[server], marks] = await Promise.all([
+    db.select().from(mcpServers).where(eq(mcpServers.id, serverId)).limit(1),
+    db.select().from(mcpToolMarks).where(eq(mcpToolMarks.serverId, serverId)),
+  ]);
   if (!server?.isActive) throw new Error("No active MCP server has that id.");
+  const corrected = new Map(
+    marks.map((mark) => [mark.toolName, mark.description]),
+  );
   const tools = await discoverMcpTools(server);
   return tools.map((tool) => ({
     name: tool.name,
-    description: tool.description,
+    description: corrected.get(tool.name) ?? tool.description,
   }));
 }
 

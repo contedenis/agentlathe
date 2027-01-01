@@ -33,7 +33,7 @@ export async function POST(
   if (!isUuid(id))
     return Response.json({ error: "Invalid id." }, { status: 400 });
 
-  const parsed = await parseBody(req, chatBodySchema);
+  const parsed = await parseBody(req, chatBodySchema, { anyCharacter: true });
   if ("error" in parsed) return parsed.error;
 
   const validated = await safeValidateUIMessages({

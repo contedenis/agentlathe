@@ -88,31 +88,47 @@ export async function limitReached(caller: RunCaller): Promise<string | null> {
   return `${who} for this month (${formatCost(row.limitUsd)}). It renews on ${renewalDay()}.`;
 }
 
-async function costOf(
-  model: string,
-  stats: AgentRunStats,
-): Promise<{ costUsd: number; unpricedRuns: number } | null> {
-  if (stats.costUsd !== null)
-    return { costUsd: stats.costUsd, unpricedRuns: 0 };
-  if (stats.inputTokens === null && stats.outputTokens === null) return null;
-  const estimate = estimateCostUsd(await getProviderModels(), model, {
-    inputTokens: stats.inputTokens ?? 0,
-    cachedInputTokens: stats.cachedInputTokens ?? 0,
-    outputTokens: stats.outputTokens ?? 0,
-  });
-  return estimate === null
-    ? { costUsd: 0, unpricedRuns: 1 }
-    : { costUsd: estimate, unpricedRuns: 0 };
+export type RunCost = { costUsd: number; unpricedRuns: number };
+
+export async function costOf({
+  costUsd,
+  unreported,
+}: Pick<AgentRunStats, "costUsd" | "unreported">): Promise<RunCost | null> {
+  if (unreported.length === 0)
+    return costUsd === null ? null : { costUsd, unpricedRuns: 0 };
+  const models = await getProviderModels();
+  const estimates = unreported.map(
+    ({ model, tokens }) => tokens && estimateCostUsd(models, model, tokens),
+  );
+  return {
+    costUsd: estimates.reduce<number>(
+      (sum, estimate) => sum + (estimate ?? 0),
+      costUsd ?? 0,
+    ),
+    unpricedRuns: estimates.includes(null) ? 1 : 0,
+  };
+}
+
+export const knownCost = (cost: RunCost | null) =>
+  cost?.unpricedRuns === 0 ? cost.costUsd : null;
+
+export function tokenTotals({
+  unreported,
+  inputTokens,
+  cachedInputTokens,
+  outputTokens,
+}: AgentRunStats) {
+  return unreported.some(({ tokens }) => tokens === null)
+    ? { inputTokens: null, cachedInputTokens: null, outputTokens: null }
+    : { inputTokens, cachedInputTokens, outputTokens };
 }
 
 export async function recordSpending(
   payer: Payer,
-  model: string,
-  stats: AgentRunStats | undefined,
+  cost: RunCost | null,
 ): Promise<void> {
+  if (!cost) return;
   try {
-    const cost = stats && (await costOf(model, stats));
-    if (!cost) return;
     await db
       .insert(monthlySpending)
       .values({ month: CURRENT_MONTH, ...payer, ...cost })

@@ -347,6 +347,16 @@ export function VersionConfigDialog({
                       .join(", ") || "None"}
                   </span>
                 </Item>
+                {Object.entries(server.toolDescriptions ?? {}).map(
+                  ([toolName, description]) => (
+                    <Item
+                      key={toolName}
+                      label={`Corrected description of ${toolName}`}
+                    >
+                      <Text>{description}</Text>
+                    </Item>
+                  ),
+                )}
               </Card>
             ))}
           </Section>

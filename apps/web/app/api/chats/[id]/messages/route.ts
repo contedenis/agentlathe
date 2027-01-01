@@ -69,7 +69,7 @@ export async function POST(
       { status: 403 },
     );
 
-  const parsed = await parseBody(req, bodySchema);
+  const parsed = await parseBody(req, bodySchema, { anyCharacter: true });
   if ("error" in parsed) return parsed.error;
 
   const history = dropEmptyMessages(await listChatMessages(chat.id));

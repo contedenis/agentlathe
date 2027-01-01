@@ -332,8 +332,10 @@ CREATE TABLE "mcp_servers" (
 CREATE TABLE "mcp_tool_marks" (
 	"server_id" uuid NOT NULL,
 	"tool_name" text NOT NULL,
-	"read_only" boolean NOT NULL,
-	CONSTRAINT "mcp_tool_marks_server_id_tool_name_pk" PRIMARY KEY("server_id","tool_name")
+	"read_only" boolean,
+	"description" text,
+	CONSTRAINT "mcp_tool_marks_server_id_tool_name_pk" PRIMARY KEY("server_id","tool_name"),
+	CONSTRAINT "mcp_tool_marks_value_check" CHECK ("mcp_tool_marks"."read_only" is not null or "mcp_tool_marks"."description" is not null)
 );
 --> statement-breakpoint
 CREATE TABLE "memory_compactions" (
@@ -589,12 +591,13 @@ CREATE TABLE "test_cases" (
 	"pass_above" real,
 	"message" text NOT NULL,
 	"input" jsonb NOT NULL,
-	"output" jsonb NOT NULL,
+	"output" jsonb,
 	"memory" jsonb NOT NULL,
 	"saved_calls" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "test_cases_kind_check" CHECK ("test_cases"."kind" in ('failure','good')),
-	CONSTRAINT "test_cases_question_check" CHECK (("test_cases"."kind" = 'good') = ("test_cases"."question" is null))
+	CONSTRAINT "test_cases_kind_check" CHECK ("test_cases"."kind" in ('failure','good','written')),
+	CONSTRAINT "test_cases_question_check" CHECK (("test_cases"."kind" = 'good') = ("test_cases"."question" is null)),
+	CONSTRAINT "test_cases_output_check" CHECK (("test_cases"."kind" = 'written') = ("test_cases"."output" is null))
 );
 --> statement-breakpoint
 CREATE TABLE "test_results" (
@@ -609,6 +612,7 @@ CREATE TABLE "test_results" (
 	"duration_ms" integer NOT NULL,
 	"input_tokens" integer,
 	"output_tokens" integer,
+	"cost_usd" double precision,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "test_results_test_case_id_agent_version_id_pk" PRIMARY KEY("test_case_id","agent_version_id"),
 	CONSTRAINT "test_results_status_check" CHECK ("test_results"."status" in ('pass','fail','needs_review','unchecked','error')),

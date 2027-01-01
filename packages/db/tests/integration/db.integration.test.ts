@@ -367,6 +367,118 @@ describe("db integration (requires Docker)", () => {
     });
   });
 
+  describe("test cases", () => {
+    const original = [{ role: "assistant", content: "Yes." }];
+
+    async function makeCase(agentName: string) {
+      const [agent] = await db
+        .insert(schema.agents)
+        .values({
+          name: agentName,
+          slug: agentSlug(agentName),
+          model: "test/model",
+        })
+        .returning();
+      return {
+        agentId: agent.id,
+        message: "Can I return it?",
+        input: [{ role: "user", content: "Can I return it?" }],
+        memory: [],
+      };
+    }
+
+    it("requires the original answer except in a written case, which cannot have one", async () => {
+      const base = await makeCase("Case answer agent");
+      const question = "Does it explain the policy?";
+      const rejected = {
+        cause: { code: "23514", constraint: "test_cases_output_check" },
+      };
+
+      await expect(
+        db
+          .insert(schema.testCases)
+          .values({ ...base, kind: "written", question, output: original }),
+      ).rejects.toMatchObject(rejected);
+      await expect(
+        db.insert(schema.testCases).values({ ...base, kind: "good" }),
+      ).rejects.toMatchObject(rejected);
+      await expect(
+        db
+          .insert(schema.testCases)
+          .values({ ...base, kind: "failure", question }),
+      ).rejects.toMatchObject(rejected);
+
+      await db.insert(schema.testCases).values([
+        { ...base, kind: "good", output: original },
+        { ...base, kind: "failure", question, output: original },
+      ]);
+    });
+
+    it("rejects a written case without a question", async () => {
+      const base = await makeCase("Case question agent");
+      await expect(
+        db.insert(schema.testCases).values({ ...base, kind: "written" }),
+      ).rejects.toMatchObject({
+        cause: { code: "23514", constraint: "test_cases_question_check" },
+      });
+    });
+
+    it("lets an agent have several written cases without a source run", async () => {
+      const base = await makeCase("Written cases agent");
+      await db.insert(schema.testCases).values([
+        { ...base, kind: "written", question: "Is it polite?" },
+        { ...base, kind: "written", question: "Is it short?" },
+      ]);
+
+      const cases = await db
+        .select({
+          sourceRunId: schema.testCases.sourceRunId,
+          output: schema.testCases.output,
+        })
+        .from(schema.testCases)
+        .where(eq(schema.testCases.agentId, base.agentId));
+      expect(cases).toEqual([
+        { sourceRunId: null, output: null },
+        { sourceRunId: null, output: null },
+      ]);
+    });
+  });
+
+  describe("mcp_tool_marks CHECK constraint", () => {
+    it("takes a description or read_only alone, and rejects a row with neither", async () => {
+      const [server] = await db
+        .insert(schema.mcpServers)
+        .values({ name: "Marks server", serverUrl: "https://example.com/mcp" })
+        .returning();
+      const serverId = server.id;
+
+      await db.insert(schema.mcpToolMarks).values([
+        { serverId, toolName: "described", description: "Reads an order." },
+        { serverId, toolName: "marked", readOnly: false },
+      ]);
+      await expect(
+        db.insert(schema.mcpToolMarks).values({ serverId, toolName: "empty" }),
+      ).rejects.toMatchObject({
+        cause: { code: "23514", constraint: "mcp_tool_marks_value_check" },
+      });
+
+      const marks = await db
+        .select()
+        .from(schema.mcpToolMarks)
+        .where(eq(schema.mcpToolMarks.serverId, serverId))
+        .orderBy(schema.mcpToolMarks.toolName);
+      expect(marks).toEqual([
+        {
+          serverId,
+          toolName: "described",
+          readOnly: null,
+          description: "Reads an order.",
+        },
+        { serverId, toolName: "marked", readOnly: false, description: null },
+      ]);
+    });
+  });
+
   describe("schedules and their occurrences", () => {
     async function makeSchedule(agentName: string) {
       const [agent] = await db

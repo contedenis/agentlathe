@@ -358,10 +358,10 @@ export default async function MetricsPage({
                     <TableHead>
                       <MetricHint label="Cost">
                         <span>
-                          What the provider reported for each run. For the runs
-                          it reported nothing for, an estimate with{" "}
-                          {PRICE_SOURCE} for the agent's model, or a dash if the
-                          model has no price there.
+                          What the provider reported for each run. What it
+                          reported no cost for is an estimate with{" "}
+                          {PRICE_SOURCE}, or a dash if the model has no price
+                          there.
                         </span>
                       </MetricHint>
                     </TableHead>

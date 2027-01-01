@@ -2,21 +2,53 @@ import type { ZodType } from "zod";
 
 export { isUuid } from "@agentlathe/db";
 
+const HALF_EMOJI = /\p{Surrogate}/u;
+
+function parseJson(text: string): { json: unknown; storable: boolean } {
+  let storable = true;
+  const check = (value: unknown) => {
+    if (
+      typeof value === "string" &&
+      (value.includes("\0") || HALF_EMOJI.test(value))
+    )
+      storable = false;
+  };
+  const json = JSON.parse(text, (key, value) => {
+    check(key);
+    check(value);
+    return value;
+  });
+  return { json, storable };
+}
+
 export async function parseBody<T>(
   req: Request,
   schema: ZodType<T>,
-  { allowEmpty = false }: { allowEmpty?: boolean } = {},
+  {
+    allowEmpty = false,
+    anyCharacter = false,
+  }: { allowEmpty?: boolean; anyCharacter?: boolean } = {},
 ): Promise<{ data: T } | { error: Response }> {
-  let json: unknown;
+  let body: ReturnType<typeof parseJson>;
   try {
     const text = await req.text();
-    json = allowEmpty && !text.trim() ? {} : JSON.parse(text);
+    body = parseJson(allowEmpty && !text.trim() ? "{}" : text);
   } catch {
     return {
       error: Response.json({ error: "Invalid JSON body." }, { status: 400 }),
     };
   }
-  const result = schema.safeParse(json);
+  if (!body.storable && !anyCharacter)
+    return {
+      error: Response.json(
+        {
+          error:
+            "The text has a character that cannot be saved: a null character or half an emoji. Remove it and try again.",
+        },
+        { status: 400 },
+      ),
+    };
+  const result = schema.safeParse(body.json);
   if (!result.success) {
     return {
       error: Response.json(

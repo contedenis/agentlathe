@@ -1,10 +1,11 @@
 import type { ToolSet } from "ai";
 import type { ApprovalStrategy } from "./approval";
-import type { ToolKind } from "./tools";
+import type { ToolKind, ToolOrigin } from "./tools";
 
 type Call = { toolCallId: string; toolName: string; input: unknown };
 
 export type RecordedCall = Omit<Call, "toolCallId"> & {
+  origin?: ToolOrigin;
   result:
     | { type: "output"; output: unknown }
     | { type: "error"; message: string }

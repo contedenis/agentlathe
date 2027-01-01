@@ -54,7 +54,7 @@ function makeHarness(options: {
   rounds: unknown[];
   toolApproval?: ReturnType<typeof buildHeadlessToolApproval>;
 }) {
-  const collector = createRunStatsCollector(toolKinds);
+  const collector = createRunStatsCollector(toolKinds, "test/model");
   const model = new MockLanguageModelV4({
     doGenerate: options.rounds as never,
   });

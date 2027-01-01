@@ -4,6 +4,29 @@ What changed in each version of agentlathe, written for the people running an in
 
 ## [Unreleased]
 
+## [0.15.0] - 2027-01-01
+
+### Added
+
+- The description of an MCP tool can be corrected without touching its server, with the pencil on a selected tool in an agent's **Build** tab. The agent gets your text instead of the server's, at once and in every agent that uses the tool. See [MCP servers](docs/USAGE.md#mcp-servers).
+- Running the test cases with a draft shows what the answers cost with the published agent and with the draft, without the judge. See [Test cases](docs/USAGE.md#test-cases).
+- Test cases for an agent that has no runs yet: **Write a case**, in its **Evaluation** tab, takes a message and a yes/no question for the judge, and the builder can propose up to ten. They run with the agent's memory empty. The builder's model now also gets the latest written cases of the agent it is helping with. See [Test cases](docs/USAGE.md#test-cases).
+
+### Changed
+
+- `seed:demo` includes a corrected MCP description and written test cases that have not run, and `seed:runs` gives Ticket classifier two written ones with a result, and what each answer cost.
+
+### Fixed
+
+- On a phone, a long MCP tool name was cut off in the list that **Load tools** opens, and could push the rest of the panel sideways.
+- A double click on **Create** could save a criterion, a skill, a tool, an MCP server or a chat folder twice, and copying criteria could copy them twice.
+- When the provider reported a cost for only part of a run, or only for the agent or its sub-agent, the rest was left out of **Metrics** and of spending limits. Now it is estimated, with the price of the model that ran it, and a cost that cannot be known is not shown as a smaller one.
+- A negative or impossible cost or token count from a provider could lower what had been spent.
+- Two MCP servers, or two HTTP tools, with the same name hid each other's changes when comparing versions of an agent.
+- In a test case, a tool could get the result kept for a different one with the same name.
+- A null character or half an emoji in a text ended in "Internal server error" or was saved as another character. Now it is refused, saying why.
+- Marking the same MCP tools as **Only reads** from two places at once could fail.
+
 ## [0.14.0] - 2027-01-01
 
 ### Added
@@ -384,7 +407,8 @@ What changed in each version of agentlathe, written for the people running an in
 
 First public release: agents defined in Postgres and exposed through an in-app Playground, an OpenAI-compatible `/v1` and one MCP endpoint per agent, with HTTP tools, MCP servers, skills, sub-agents and approval gates. Every call becomes a run you can read and annotate with fix drafts, and `/metrics` covers runs, latency, tokens and cost.
 
-[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/contedenis/agentlathe/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/contedenis/agentlathe/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/contedenis/agentlathe/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/contedenis/agentlathe/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/contedenis/agentlathe/compare/v0.11.0...v0.12.0

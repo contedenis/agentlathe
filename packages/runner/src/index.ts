@@ -36,6 +36,7 @@ export { embedTexts } from "./knowledge";
 export { LISTED_PROVIDER, listedModels } from "./listed-models";
 export { type AgentRow, loadActiveAgent } from "./loaders";
 export {
+  emptyMemoryCopy,
   type MemoryPartitionRef,
   type MemoryStoreView,
   renderMemorySection,
@@ -61,5 +62,6 @@ export { discoverMcpTools, type ToolOrigin } from "./tools";
 export {
   type AgentVersionSnapshot,
   agentVersionHash,
+  agentVersionModels,
   resolveAgentVersion,
 } from "./versions";

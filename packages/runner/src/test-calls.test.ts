@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { RecordedCall } from "./replay";
 import { type TestCalls, testTools } from "./test-calls";
-import type { ToolKind } from "./tools";
+import type { ToolKind, ToolOrigin } from "./tools";
 
 const live = vi.fn(async (): Promise<unknown> => "live");
 const definition = () =>
@@ -16,6 +16,7 @@ function setup(
     kind?: ToolKind;
     readOnly?: boolean | null;
     nested?: boolean;
+    origin?: ToolOrigin;
   } = {},
 ) {
   live.mockClear();
@@ -28,7 +29,10 @@ function setup(
     calls,
     { order: definition() },
     new Map([["order", options.kind ?? "tool"]]),
-    () => ({ origin: { toolId: "t1" }, readOnly: options.readOnly }),
+    () => ({
+      origin: options.origin ?? { toolId: "t1" },
+      readOnly: options.readOnly,
+    }),
     options.nested ?? false,
   );
   let count = 0;
@@ -63,8 +67,40 @@ describe("testTools", () => {
     expect(await call(2)).toBe("live");
     expect(live).toHaveBeenCalledOnce();
     expect(sources()).toEqual(["real", "saved"]);
-    expect(calls.saved).toEqual([recorded(2, output("live"))]);
+    expect(calls.saved).toEqual([
+      { ...recorded(2, output("live")), origin: { toolId: "t1" } },
+    ]);
   });
+
+  it.each([
+    ["an HTTP tool", { toolId: "t1" }, { toolId: "t2" }, false],
+    ["a sub-agent's tool", { toolId: "t1" }, { toolId: "t2" }, true],
+    [
+      "a tool of another MCP server",
+      { serverId: "s1", toolName: "order" },
+      { serverId: "s2", toolName: "order" },
+      false,
+    ],
+    [
+      "another tool of the same MCP server",
+      { serverId: "s1", toolName: "order" },
+      { serverId: "s1", toolName: "Order" },
+      false,
+    ],
+  ])(
+    "does not give %s what another with its name answered",
+    async (_, mine, other, nested) => {
+      const saved = [{ ...recorded(1, output("other's")), origin: other }];
+      const unread = setup({ saved, origin: mine, nested, readOnly: false });
+      expect(await unread.call(1)).toMatch(/^Done\./);
+      const read = setup({ saved, origin: mine, nested, readOnly: true });
+      expect(await read.call(1)).toBe("live");
+      expect(await read.call(1)).toBe("live");
+      expect(live).toHaveBeenCalledOnce();
+      const own = setup({ saved, origin: other, nested, readOnly: false });
+      expect(await own.call(1)).toBe("other's");
+    },
+  );
 
   it.each([
     [undefined, true],

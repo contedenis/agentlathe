@@ -596,7 +596,7 @@ export const testCases = pgTable(
     passAbove: real("pass_above"),
     message: text("message").notNull(),
     input: jsonb("input").notNull(),
-    output: jsonb("output").notNull(),
+    output: jsonb("output"),
     memory: jsonb("memory").$type<TestCaseMemory[]>().notNull(),
     savedCalls: jsonb("saved_calls").notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -621,6 +621,10 @@ export const testCases = pgTable(
       "test_cases_question_check",
       sql`(${table.kind} = 'good') = (${table.question} is null)`,
     ),
+    check(
+      "test_cases_output_check",
+      sql`(${table.kind} = 'written') = (${table.output} is null)`,
+    ),
   ],
 );
 
@@ -642,6 +646,7 @@ export const testResults = pgTable(
     durationMs: integer("duration_ms").notNull(),
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
+    costUsd: doublePrecision("cost_usd"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -829,9 +834,16 @@ export const mcpToolMarks = pgTable(
       .notNull()
       .references(() => mcpServers.id, { onDelete: "cascade" }),
     toolName: text("tool_name").notNull(),
-    readOnly: boolean("read_only").notNull(),
+    readOnly: boolean("read_only"),
+    description: text("description"),
   },
-  (table) => [primaryKey({ columns: [table.serverId, table.toolName] })],
+  (table) => [
+    primaryKey({ columns: [table.serverId, table.toolName] }),
+    check(
+      "mcp_tool_marks_value_check",
+      sql`${table.readOnly} is not null or ${table.description} is not null`,
+    ),
+  ],
 );
 
 export const memoryStores = pgTable(

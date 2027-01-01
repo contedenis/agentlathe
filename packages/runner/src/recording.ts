@@ -38,6 +38,15 @@ export type AgentRunCallRecord = {
   status?: AgentRunCallStatus;
 };
 
+export type UnreportedStep = {
+  model: string;
+  tokens: {
+    inputTokens: number;
+    cachedInputTokens: number;
+    outputTokens: number;
+  } | null;
+};
+
 export type AgentRunStats = {
   steps: number;
   toolCalls: number;
@@ -45,6 +54,7 @@ export type AgentRunStats = {
   cachedInputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  unreported: UnreportedStep[];
   approvalsRequested: number;
   approvalsGranted: number;
   calls: AgentRunCallRecord[];
@@ -63,6 +73,7 @@ export function emptyRunStats(): AgentRunStats {
     cachedInputTokens: null,
     outputTokens: null,
     costUsd: null,
+    unreported: [],
     approvalsRequested: 0,
     approvalsGranted: 0,
     calls: [],
@@ -91,6 +102,7 @@ export function addChildRunStats(
     target.outputTokens = (target.outputTokens ?? 0) + child.outputTokens;
   if (child.costUsd !== null)
     target.costUsd = (target.costUsd ?? 0) + child.costUsd;
+  target.unreported.push(...child.unreported);
   target.mcpFailures.push(...child.mcpFailures);
   for (const warning of child.warnings)
     if (!target.warnings.some((known) => known.message === warning.message))
@@ -195,14 +207,39 @@ type ReportedUsage = {
 
 function reportedCostUsd(raw: unknown): number | null {
   const usage = (raw ?? {}) as ReportedUsage;
-  if (typeof usage.cost !== "number") return null;
   const upstream = usage.cost_details?.upstream_inference_cost;
-  return usage.is_byok === true && typeof upstream === "number"
-    ? usage.cost + upstream
-    : usage.cost;
+  const paid = [
+    usage.cost,
+    usage.is_byok === true && typeof upstream === "number" ? upstream : 0,
+  ];
+  return paid.every(
+    (usd) => typeof usd === "number" && Number.isFinite(usd) && usd >= 0,
+  )
+    ? (paid as number[]).reduce((sum, usd) => sum + usd, 0)
+    : null;
 }
 
-export function createRunStatsCollector(toolKinds: Map<string, ToolKind>) {
+function measuredTokens({
+  inputTokens,
+  inputTokenDetails,
+  outputTokens,
+}: StepEndEvent["usage"]): UnreportedStep["tokens"] {
+  // No call has an empty prompt: a zero is usage the provider did not send.
+  if (!inputTokens || outputTokens === undefined) return null;
+  return {
+    inputTokens,
+    cachedInputTokens: Math.min(
+      inputTokenDetails?.cacheReadTokens ?? 0,
+      inputTokens,
+    ),
+    outputTokens,
+  };
+}
+
+export function createRunStatsCollector(
+  toolKinds: Map<string, ToolKind>,
+  model: string,
+) {
   const stats = emptyRunStats();
   const deniedCallIds = new Set<string>();
   const stepMessages: ModelMessage[][] = [];
@@ -258,11 +295,14 @@ export function createRunStatsCollector(toolKinds: Map<string, ToolKind>) {
       stats.inputTokens = (stats.inputTokens ?? 0) + step.usage.inputTokens;
     const cached = step.usage.inputTokenDetails?.cacheReadTokens;
     if (cached !== undefined)
-      stats.cachedInputTokens = (stats.cachedInputTokens ?? 0) + cached;
+      stats.cachedInputTokens =
+        (stats.cachedInputTokens ?? 0) +
+        Math.min(cached, step.usage.inputTokens ?? 0);
     if (step.usage.outputTokens !== undefined)
       stats.outputTokens = (stats.outputTokens ?? 0) + step.usage.outputTokens;
     const cost = reportedCostUsd(step.usage.raw);
     if (cost !== null) stats.costUsd = (stats.costUsd ?? 0) + cost;
+    else stats.unreported.push({ model, tokens: measuredTokens(step.usage) });
     for (const part of step.content) {
       if (part.type === "tool-approval-request" && !part.isAutomatic)
         stats.approvalsRequested += 1;
@@ -312,6 +352,7 @@ export function createRunStatsCollector(toolKinds: Map<string, ToolKind>) {
             status: "interrupted" as const,
           })),
         ],
+        unreported: [...stats.unreported],
         mcpFailures: [...stats.mcpFailures],
         warnings: [...stats.warnings],
         memorySeen: [...stats.memorySeen],
@@ -427,7 +468,12 @@ export function createRunRecorder(run: RunRecorderOptions): RunRecorder {
       const elapsedMs = durationMs ?? Date.now() - startedAt;
       interrupted = Boolean(error) && signal?.aborted === true;
       const cause = interrupted ? signal?.reason : error;
-      const { memoryWrites = [], subAgents = [], ...runStats } = stats ?? {};
+      const {
+        memoryWrites = [],
+        subAgents = [],
+        unreported: _,
+        ...runStats
+      } = stats ?? {};
       subAgentRuns = subAgents;
       recorded = await recordAgentRun({
         agentId: agent.id,

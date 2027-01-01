@@ -364,6 +364,236 @@ describe("BuilderPanel on an existing agent", () => {
   });
 });
 
+describe("BuilderPanel with proposed test cases", () => {
+  it("shows each message with its question and opens them together to review and save", async () => {
+    const cases = [
+      {
+        message: "Can I return it?",
+        question: "Did it say 30 days?",
+        passDescription: "It names the 30-day limit.",
+        failDescription: "It accepts the return.",
+      },
+      {
+        message: "Refund me now",
+        question: "Did it refuse to promise?",
+        passDescription: "It says a person has to check first.",
+        failDescription: "It promised one.",
+      },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          sseResponse(
+            toolStream(
+              "propose_test_cases",
+              { cases, rationale: "The limits of refunds." },
+              { presented: true },
+            ),
+          ),
+        ),
+    );
+    vi.mocked(apiRequest).mockReset().mockResolvedValue({ created: 2 });
+    renderPanel({ agent });
+
+    const user = await send("some tests");
+    const card = await screen.findByRole("region", {
+      name: "Proposed test cases 2 cases for Refund desk",
+    });
+    for (const { message, question } of cases) {
+      expect(card).toHaveTextContent(message);
+      expect(card).toHaveTextContent(question);
+    }
+    expect(card).toHaveTextContent("The limits of refunds.");
+    expect(apiRequest).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Review the cases" }));
+    await screen.findByRole("dialog", { name: "Review the test cases" });
+    expect(
+      screen
+        .getAllByLabelText("Message")
+        .map((field) => (field as HTMLTextAreaElement).value),
+    ).toEqual(["Can I return it?", "Refund me now"]);
+    await user.clear(screen.getAllByLabelText(/^Passes when/)[0]);
+    await user.clear(screen.getAllByLabelText(/^Fails when/)[0]);
+    await user.click(screen.getByRole("button", { name: "Save 2 cases" }));
+    expect(apiRequest).toHaveBeenCalledWith("/api/agents/agent-1/test-cases", {
+      method: "POST",
+      body: expect.any(String),
+    });
+    expect(
+      JSON.parse(String(vi.mocked(apiRequest).mock.calls[0][1]?.body)),
+    ).toEqual({
+      kind: "written",
+      cases: [
+        { ...cases[0], passDescription: null, failDescription: null },
+        cases[1],
+      ],
+    });
+  });
+});
+
+describe("BuilderPanel with a proposal that was saved", () => {
+  const text = (value: string) => ({ ...base, rationale: value });
+  const base = { rationale: "Because." };
+  it.each([
+    [
+      "propose_test_cases",
+      {
+        ...text("The limits."),
+        cases: [
+          {
+            message: "Hi",
+            question: "Polite?",
+            passDescription: "It greets.",
+            failDescription: "It does not.",
+          },
+        ],
+      },
+      "Review the case",
+      "Save 1 case",
+    ],
+    [
+      "propose_criterion",
+      { ...text("The main rule."), question: "Polite?" },
+      "Open in form",
+      "Create",
+    ],
+    [
+      "propose_schedule",
+      {
+        ...text("Daily."),
+        name: "Digest",
+        frequency: "weekdays",
+        timeOfDay: "08:30",
+        input: "Summarise.",
+      },
+      "Open in form",
+      "Create",
+    ],
+    [
+      "propose_skill",
+      {
+        ...text("Tone."),
+        name: "Tone",
+        description: "How to talk.",
+        content: "Be kind.",
+      },
+      "Open in form",
+      "Create",
+    ],
+  ])(
+    "says %s is saved and does not offer it again, but only once it is",
+    async (tool, input, open, save) => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockResolvedValue(
+            sseResponse(toolStream(tool, input, { presented: true })),
+          ),
+      );
+      vi.mocked(apiRequest).mockReset().mockResolvedValue({ created: 1 });
+      const first = renderPanel({ agent });
+      const user = await send("propose");
+      await user.click(await screen.findByRole("button", { name: open }));
+      await user.click(await screen.findByRole("button", { name: "Cancel" }));
+      await user.click(await screen.findByRole("button", { name: open }));
+      await user.click(await screen.findByRole("button", { name: save }));
+      expect(await screen.findByText("Saved")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: open })).toBeNull();
+      first.unmount();
+
+      renderPanel({ agent });
+      expect(await screen.findByText("Saved")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: open })).toBeNull();
+    },
+  );
+});
+
+describe("BuilderPanel while proposed cases are being saved", () => {
+  it("stays open under their dialog, whatever is pressed", async () => {
+    const cases = [
+      {
+        message: "Hi",
+        question: "Polite?",
+        passDescription: "It greets.",
+        failDescription: "It does not.",
+      },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          sseResponse(
+            toolStream(
+              "propose_test_cases",
+              { cases, rationale: "r" },
+              { presented: true },
+            ),
+          ),
+        ),
+    );
+    vi.mocked(apiRequest)
+      .mockReset()
+      .mockReturnValue(new Promise(() => {}));
+    const { onOpenChange } = renderPanel({ agent });
+    const user = await send("some tests");
+    await user.click(
+      await screen.findByRole("button", { name: "Review the case" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save 1 case" }));
+    await user.keyboard("{Escape}{Escape}{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "Review the test cases" }),
+    ).toBeVisible();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("BuilderPanel with rejected test cases", () => {
+  it("shows no card for cases that came without a description", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        sseResponse([
+          { type: "start", messageId: "assistant-1" },
+          { type: "start-step" },
+          {
+            type: "tool-input-error",
+            toolCallId: "call-1",
+            toolName: "propose_test_cases",
+            input: {
+              cases: [{ message: "Hi", question: "Polite?" }],
+              rationale: "x",
+            },
+            errorText: "Invalid input for tool propose_test_cases",
+          },
+          {
+            type: "tool-output-error",
+            toolCallId: "call-1",
+            errorText: "Invalid input for tool propose_test_cases",
+          },
+          { type: "finish-step" },
+          { type: "start-step" },
+          { type: "text-start", id: "t1" },
+          { type: "text-delta", id: "t1", delta: "I will try again." },
+          { type: "text-end", id: "t1" },
+          { type: "finish-step" },
+          { type: "finish", finishReason: "stop" },
+        ]),
+      ),
+    );
+    renderPanel({ agent });
+    await send("some tests");
+    expect(await screen.findByText("I will try again.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Review the/ })).toBeNull();
+    expect(screen.queryByText("Polite?")).toBeNull();
+  });
+});
+
 describe("changedFields", () => {
   it("names only what differs, and nothing for an identical configuration", () => {
     expect(changedFields(current, { ...current })).toEqual([]);

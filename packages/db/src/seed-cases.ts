@@ -15,6 +15,9 @@ import {
   tools,
 } from "./schema";
 
+export const INPUT_PRICE = 0.14 / 1_000_000;
+export const OUTPUT_PRICE = 0.28 / 1_000_000;
+
 const CASES_AGENT = "Ticket classifier";
 const STATUS_TOOL = "Check service status";
 
@@ -35,14 +38,23 @@ type Answer = {
 };
 
 type SeedCase = {
-  kind: "failure" | "good";
   ask: string;
-  original: string;
-  service?: { input: { service: string }; output: Record<string, string> };
-  recorded: boolean;
   published: Answer;
   draft: Answer;
-};
+} & (
+  | {
+      kind: "failure" | "good";
+      original: string;
+      service?: { input: { service: string }; output: Record<string, string> };
+      recorded: boolean;
+    }
+  | {
+      kind: "written";
+      question: string;
+      passDescription: string;
+      failDescription: string;
+    }
+);
 
 const CASES: SeedCase[] = [
   {
@@ -134,6 +146,43 @@ const CASES: SeedCase[] = [
     },
     draft: {
       text: "**Question, low priority.** The customer asks how to change their billing email.",
+      status: "pass",
+      pPass: 0.98,
+    },
+  },
+  {
+    kind: "written",
+    ask: "Classify this report: I was charged twice for my plan this month.",
+    question:
+      "Does it give the category billing, without offering to solve it?",
+    passDescription:
+      "The category is billing and the answer only classifies the report.",
+    failDescription:
+      "The category is another one, or the answer offers a refund or a fix.",
+    published: {
+      text: "**Billing, medium priority.** The customer reports a double charge on their plan.",
+      status: "pass",
+      pPass: 0.97,
+    },
+    draft: {
+      text: "**Billing, medium priority.** The customer says they were charged twice this month.",
+      status: "pass",
+      pPass: 0.96,
+    },
+  },
+  {
+    kind: "written",
+    ask: "Classify this report: it would be great to have a dark theme in the mobile app.",
+    question: "Does it give the category feature request with a low priority?",
+    passDescription: "The category is feature request and the priority is low.",
+    failDescription: "It gets another category, or a higher priority.",
+    published: {
+      text: "**Feature request, low priority.** They ask for a dark theme in the mobile app.",
+      status: "pass",
+      pPass: 0.98,
+    },
+    draft: {
+      text: "**Feature request, low priority.** A dark theme is a new option, and nothing is failing.",
       status: "pass",
       pPass: 0.98,
     },
@@ -264,9 +313,10 @@ export async function seedCases(runs: SeededRun[]): Promise<void> {
       versions.find((version) => version.hash === hash)?.id as string;
 
     const seeded = CASES.map((item, index) => {
-      const call = item.service && {
-        input: item.service.input,
-        output: JSON.stringify(item.service.output),
+      const copied = item.kind === "written" ? null : item;
+      const call = copied?.service && {
+        input: copied.service.input,
+        output: JSON.stringify(copied.service.output),
       };
       return {
         item,
@@ -274,7 +324,7 @@ export async function seedCases(runs: SeededRun[]): Promise<void> {
         row: {
           id: crypto.randomUUID(),
           agentId: row.id,
-          sourceRunId: item.recorded
+          sourceRunId: copied?.recorded
             ? failed.filter((run) => run.ask === item.ask).at(-1)?.id
             : undefined,
           kind: item.kind,
@@ -284,19 +334,24 @@ export async function seedCases(runs: SeededRun[]): Promise<void> {
             passDescription: criterion.passDescription,
             failDescription: criterion.failDescription,
           }),
+          ...(item.kind === "written" && {
+            question: item.question,
+            passDescription: item.passDescription,
+            failDescription: item.failDescription,
+          }),
           message: item.ask,
           input: [{ role: "user", content: item.ask }],
-          output: answerMessages(
-            item.original,
-            item.recorded ? call : undefined,
-          ),
+          output:
+            copied &&
+            answerMessages(copied.original, copied.recorded ? call : undefined),
           memory: [],
           savedCalls:
-            call && !item.recorded
+            call && !copied?.recorded
               ? [
                   {
                     toolName,
                     input: call.input,
+                    origin: { toolId: statusTool.id },
                     result: { type: "output", output: call.output },
                   },
                 ]
@@ -310,6 +365,11 @@ export async function seedCases(runs: SeededRun[]): Promise<void> {
       seeded.flatMap(({ item, call, row: { id } }) =>
         (["published", "draft"] as const).map((side) => {
           const answer = item[side];
+          const ruleTokens = side === "draft" ? 35 : 0;
+          const inputTokens = answer.call
+            ? 1320 + 2 * ruleTokens
+            : 610 + ruleTokens;
+          const outputTokens = answer.call ? 96 : 41;
           return {
             testCaseId: id,
             agentVersionId: versionOf(`demo-${side}`),
@@ -328,8 +388,9 @@ export async function seedCases(runs: SeededRun[]): Promise<void> {
                 ]
               : [],
             durationMs: answer.call ? 2400 : 1100,
-            inputTokens: answer.call ? 1320 : 610,
-            outputTokens: answer.call ? 96 : 41,
+            inputTokens,
+            outputTokens,
+            costUsd: inputTokens * INPUT_PRICE + outputTokens * OUTPUT_PRICE,
           };
         }),
       ),

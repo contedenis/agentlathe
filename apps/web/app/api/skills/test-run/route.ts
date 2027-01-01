@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   const auth = await requireRole(req, "admin");
   if ("error" in auth) return auth.error;
 
-  const parsed = await parseBody(req, testRunSchema);
+  const parsed = await parseBody(req, testRunSchema, { anyCharacter: true });
   if ("error" in parsed) return parsed.error;
 
   const startedAt = Date.now();

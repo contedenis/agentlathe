@@ -364,6 +364,38 @@ describe("agentConfigSnapshot / hashSnapshot", () => {
     );
   });
 
+  it("adds corrected MCP descriptions only for the selected tools, so other agents keep their hash", () => {
+    const corrected = (toolDescriptions: Record<string, string>) => {
+      const config = baseConfig();
+      config.mcpServers[0].marks = new Map(
+        Object.entries(toolDescriptions).map(([toolName, description]) => [
+          toolName,
+          { description },
+        ]),
+      );
+      return config;
+    };
+    const plain = agentConfigSnapshot(baseConfig());
+    const notSelected = corrected({ delete_repo: "Deletes a repository." });
+    const selected = corrected({
+      list_issues: "Lists open issues.",
+      delete_repo: "Deletes a repository.",
+    });
+
+    expect(plain.mcpServers[0]).not.toHaveProperty("toolDescriptions");
+    for (const same of [corrected({}), notSelected]) {
+      expect(agentConfigSnapshot(same)).toEqual(plain);
+      expect(hashOf(same)).toBe(hashOf(baseConfig()));
+    }
+    expect(
+      agentConfigSnapshot(selected).mcpServers[0].toolDescriptions,
+    ).toEqual({ list_issues: "Lists open issues." });
+    expect(hashOf(selected)).not.toBe(hashOf(baseConfig()));
+    expect(hashOf(selected)).not.toBe(
+      hashOf(corrected({ list_issues: "Lists every issue." })),
+    );
+  });
+
   it("adds memory stores only to agents that have them, so other agents keep their hash", () => {
     const without = agentConfigSnapshot(baseConfig());
     const empty = agentConfigSnapshot({ ...baseConfig(), memoryStores: [] });

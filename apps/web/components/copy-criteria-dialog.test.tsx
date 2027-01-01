@@ -54,6 +54,24 @@ const sources: CriteriaCopySource[] = [
 ];
 
 describe("CopyCriteriaDialog", () => {
+  it("copies once, however fast the button is pressed while it closes", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiRequest).mockResolvedValue(undefined);
+    const onOpenChange = vi.fn();
+    render(
+      <CopyCriteriaDialog
+        agentId="a1"
+        open
+        onOpenChange={onOpenChange}
+        sources={sources}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Copy 3 criteria" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    await user.click(screen.getByRole("button", { name: /^Copy/ }));
+    expect(apiRequest).toHaveBeenCalledTimes(3);
+  });
+
   it("lists every criterion checked and copies all of them as independent criteria", async () => {
     const user = userEvent.setup();
     vi.mocked(apiRequest).mockResolvedValue(undefined);

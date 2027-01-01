@@ -241,6 +241,68 @@ describe("resolveAgentVersion (requires Docker)", () => {
     expect(stored).not.toContain("literal-url-secret");
   });
 
+  it("correcting a selected MCP tool's description gives a new version, and removing it the old one", async () => {
+    const { db, mcpServers, agentMcpTools, mcpToolMarks } = dbModule;
+    const [parent, agent] = await Promise.all([
+      makeAgent("corrected parent"),
+      makeAgent("corrected agent"),
+    ]);
+    await linkChild(parent.id, agent.id);
+    const [server] = await db
+      .insert(mcpServers)
+      .values({ name: "Orders", serverUrl: "http://localhost:9/mcp" })
+      .returning();
+    const selection = { serverId: server.id, toolName: "search" };
+    await db.insert(agentMcpTools).values({ agentId: agent.id, ...selection });
+    const versions = () =>
+      Promise.all([
+        resolveAgentVersion(agent.id),
+        resolveAgentVersion(parent.id),
+      ]);
+    const before = await versions();
+
+    await db.insert(mcpToolMarks).values([
+      { ...selection, readOnly: true },
+      {
+        serverId: server.id,
+        toolName: "not selected",
+        description: "Whatever.",
+      },
+    ]);
+    expect(await versions()).toEqual(before);
+
+    const ofSearch = eq(mcpToolMarks.toolName, "search");
+    await db
+      .update(mcpToolMarks)
+      .set({ description: "Finds an order." })
+      .where(ofSearch);
+    const corrected = await versions();
+    expect(corrected[0]).not.toBe(before[0]);
+    expect(corrected[1]).not.toBe(before[1]);
+    const row = (await versionRows(agent.id)).find(
+      ({ id }) => id === corrected[0],
+    );
+    expect(row?.snapshot).toMatchObject({
+      mcpServers: [{ toolDescriptions: { search: "Finds an order." } }],
+    });
+    expect(JSON.stringify(row?.snapshot)).not.toContain("Whatever.");
+
+    const draft = {
+      ...agent,
+      links: {
+        skillIds: [],
+        toolIds: [],
+        subAgentIds: [],
+        mcpTools: [{ ...selection, needsApproval: false }],
+        knowledge: [],
+      },
+    };
+    expect(await resolveAgentVersion(agent.id, draft)).toBe(corrected[0]);
+
+    await db.update(mcpToolMarks).set({ description: null }).where(ofSearch);
+    expect(await versions()).toEqual(before);
+  });
+
   it("a run recorded through the recorder carries its agent version", async () => {
     const { db, agentRuns, setSettings } = dbModule;
     await setSettings({ trackV1Runs: true });

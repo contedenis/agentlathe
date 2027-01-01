@@ -189,6 +189,50 @@ const MCP_FIELDS: FieldSpec<McpServer>[] = [
   },
 ];
 
+const describedTools = (servers: McpServer[]) =>
+  servers.flatMap((server) => Object.keys(server.toolDescriptions ?? {}));
+
+const descriptionFields = (toolNames: string[]): FieldSpec<McpServer>[] =>
+  [...new Set(toolNames)].sort().map((toolName) => ({
+    label: `Corrected description of ${toolName}`,
+    kind: "text",
+    read: (s) => asString(s.toolDescriptions?.[toolName]),
+  }));
+
+function distinctNames<T extends { name: string }>(
+  from: T[],
+  to: T[],
+  addressOf: (entity: T) => string,
+): (entity: T) => string {
+  const isShared = (name: string) =>
+    [from, to].some(
+      (side) => side.filter((entity) => entity.name === name).length > 1,
+    );
+  const label = (entity: T) =>
+    isShared(entity.name)
+      ? `${entity.name} (${asString(addressOf(entity))})`
+      : entity.name;
+  const names = new Map<T, string>();
+  const used = new Map<string, number>();
+  const assign = (...entities: T[]) => {
+    const base = label(entities[0]);
+    const count = (used.get(base) ?? 0) + 1;
+    used.set(base, count);
+    for (const entity of entities)
+      names.set(entity, count === 1 ? base : `${base} #${count}`);
+  };
+  const identity = (entity: T) => JSON.stringify(entity);
+  for (const key of [identity, label])
+    for (const entity of to) {
+      const same = from.find(
+        (old) => !names.has(old) && key(old) === key(entity),
+      );
+      if (same && !names.has(entity)) assign(entity, same);
+    }
+  for (const entity of [...to, ...from]) if (!names.has(entity)) assign(entity);
+  return (entity) => names.get(entity) ?? entity.name;
+}
+
 const SUB_AGENT_FIELDS: FieldSpec<SubAgent>[] = [
   {
     label: "Description the parent sees",
@@ -323,15 +367,21 @@ export function diffVersions(fromRaw: unknown, toRaw: unknown): VersionChanges {
       "tool",
       from.httpTools,
       to.httpTools,
-      (t) => t.name,
+      distinctNames(from.httpTools, to.httpTools, (t) => t.endpoint),
       TOOL_FIELDS,
     ),
     ...diffEntities(
       "mcp",
       from.mcpServers,
       to.mcpServers,
-      (s) => s.name,
-      MCP_FIELDS,
+      distinctNames(from.mcpServers, to.mcpServers, (s) => s.serverUrl),
+      [
+        ...MCP_FIELDS,
+        ...descriptionFields([
+          ...describedTools(from.mcpServers),
+          ...describedTools(to.mcpServers),
+        ]),
+      ],
     ),
     ...diffEntities(
       "memory",

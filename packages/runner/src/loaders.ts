@@ -43,7 +43,10 @@ export type McpServerGroup = {
   authConfig: unknown;
   toolNames: string[];
   approvalToolNames: string[];
-  readOnlyMarks?: Record<string, boolean>;
+  marks?: Map<
+    string,
+    { readOnly?: boolean | null; description?: string | null }
+  >;
 };
 
 export async function loadActiveAgent(
@@ -245,10 +248,10 @@ export async function loadMcpServers(
         authConfig: row.authConfig,
         toolNames: [],
         approvalToolNames: [],
-        readOnlyMarks: Object.fromEntries(
+        marks: new Map(
           marks
             .filter((mark) => mark.serverId === row.id)
-            .map((mark) => [mark.toolName, mark.readOnly]),
+            .map((mark) => [mark.toolName, mark]),
         ),
       };
       byServer.set(row.id, group);

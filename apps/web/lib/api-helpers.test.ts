@@ -31,6 +31,32 @@ describe("parseBody", () => {
     expect(await result.error.json()).toEqual({ error: "Invalid JSON body." });
   });
 
+  it.each([
+    ["a null character", String.raw`{"name":"a\u0000b"}`],
+    ["half an emoji", String.raw`{"name":"a\ud83d"}`],
+    ["its other half", String.raw`{"name":"\ude00b"}`],
+    ["one inside a list", String.raw`{"name":"a","more":[{"x":"\u0000"}]}`],
+    ["one in a key", String.raw`{"name":"a","more":{"\u0000":1}}`],
+  ])("answers 400 to %s, which Postgres cannot store", async (_, body) => {
+    const result = await parseBody(request(body), schema);
+
+    if (!("error" in result)) throw new Error("expected an error response");
+    expect(result.error.status).toBe(400);
+    expect((await result.error.json()).error).toMatch(
+      /cannot be saved.*Remove it/,
+    );
+    expect(
+      await parseBody(request(body), schema, { anyCharacter: true }),
+    ).toHaveProperty("data");
+  });
+
+  it("accepts whole emojis and a null character that is only described", async () => {
+    const name = "👩‍👩‍👧 \\u0000 \\ud83d";
+    expect(await parseBody(request(JSON.stringify({ name })), schema)).toEqual({
+      data: { name },
+    });
+  });
+
   it("treats an empty body as {} only when allowed", async () => {
     const lenient = z.object({ name: z.string().optional() });
 

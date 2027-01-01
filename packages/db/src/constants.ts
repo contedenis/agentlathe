@@ -56,7 +56,7 @@ export const RUN_FEEDBACK_RATINGS = ["up", "down"] as const;
 export type RunFeedbackRating = (typeof RUN_FEEDBACK_RATINGS)[number];
 export const RUN_FEEDBACK_COMMENT_MAX_LENGTH = 2000;
 
-export const TEST_CASE_KINDS = ["failure", "good"] as const;
+export const TEST_CASE_KINDS = ["failure", "good", "written"] as const;
 export type TestCaseKind = (typeof TEST_CASE_KINDS)[number];
 
 export const TEST_RESULT_STATUSES = [
@@ -115,6 +115,7 @@ export type ScheduleOccurrenceStatus =
   (typeof SCHEDULE_OCCURRENCE_STATUSES)[number];
 
 export const RUN_LABEL_MAX_LENGTH = 200;
+export const MCP_TOOL_DESCRIPTION_MAX_LENGTH = 4000;
 
 export type RunWarning = { code: string; message: string };
 

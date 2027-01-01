@@ -1,5 +1,6 @@
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { asSchema } from "ai";
 import {
   afterAll,
   afterEach,
@@ -20,8 +21,8 @@ vi.mock("./loaders", () => ({
   loadSubAgents: vi.fn(),
 }));
 
-import { loadMcpServers } from "./loaders";
-import { discoverMcpTools, loadMcpTools } from "./tools";
+import { loadMcpServers, type McpServerGroup } from "./loaders";
+import { discoverMcpTools, loadMcpTools, toolMark } from "./tools";
 
 const SERVER_TOOLS = [
   {
@@ -41,6 +42,11 @@ const SERVER_TOOLS = [
       properties: { a: { type: "number" }, b: { type: "number" } },
       required: ["a", "b"],
     },
+  },
+  {
+    name: "toString",
+    description: "Writes an order as text.",
+    inputSchema: { type: "object" },
   },
   {
     name: "flood",
@@ -194,7 +200,12 @@ describe("discoverMcpTools against a real Streamable HTTP MCP server", () => {
   it("completes the handshake and returns the server's tool definitions", async () => {
     const discovered = await discoverMcpTools({ serverUrl, authConfig: null });
 
-    expect(discovered.map((t) => t.name)).toEqual(["echo", "add", "flood"]);
+    expect(discovered.map((t) => t.name)).toEqual([
+      "echo",
+      "add",
+      "toString",
+      "flood",
+    ]);
     expect(discovered[0]).toMatchObject({
       name: "echo",
       description: "Echoes the message back.",
@@ -235,15 +246,16 @@ describe("discoverMcpTools against a real Streamable HTTP MCP server", () => {
 });
 
 describe("loadMcpTools against a real Streamable HTTP MCP server", () => {
-  const stubServer = (overrides: { toolNames?: string[] } = {}) =>
+  const stubServer = (overrides: Partial<McpServerGroup> = {}) =>
     vi.mocked(loadMcpServers).mockResolvedValue([
       {
         id: "server-1",
         name: "weather",
         serverUrl,
         authConfig: { headers: { authorization: "Bearer s3cr3t" } },
-        toolNames: overrides.toolNames ?? ["echo", "add"],
+        toolNames: ["echo", "add"],
         approvalToolNames: ["add"],
+        ...overrides,
       },
     ]);
 
@@ -280,6 +292,58 @@ describe("loadMcpTools against a real Streamable HTTP MCP server", () => {
         received.find((r) => r.rpcMethod === "tools/call")?.headers
           .authorization,
       ).toBe("Bearer s3cr3t");
+    } finally {
+      await Promise.allSettled(clients.map((client) => client.close()));
+    }
+  });
+
+  it("gives the model the corrected description and changes nothing else of the tool", async () => {
+    stubServer();
+    const plain = await loadMcpTools("agent-1", 128_000);
+    stubServer({
+      marks: new Map([
+        ["add", { readOnly: true, description: "Sums an order's lines." }],
+        ["flood", { readOnly: null, description: "Unselected." }],
+      ]),
+    });
+    const corrected = await loadMcpTools("agent-1", 128_000);
+    try {
+      const { weather__add: add, weather__echo: echo } = corrected.tools;
+      expect(add.description).toBe("Sums an order's lines.");
+      expect(echo.description).toBe("Echoes the message back.");
+      expect(Object.keys(corrected.tools)).toEqual(Object.keys(plain.tools));
+      expect(await asSchema(add.inputSchema).jsonSchema).toEqual(
+        await asSchema(plain.tools.weather__add.inputSchema).jsonSchema,
+      );
+      expect([...corrected.approvalToolNames]).toEqual(["weather__add"]);
+      expect(toolMark(add)).toEqual({
+        origin: { serverId: "server-1", toolName: "add" },
+        readOnly: true,
+      });
+
+      const output = await (
+        add as unknown as {
+          execute: (input: unknown, options: unknown) => Promise<unknown>;
+        }
+      ).execute({ a: 2, b: 3 }, { toolCallId: "call-1", messages: [] });
+      expect(output).toMatchObject({ content: [{ type: "text", text: "5" }] });
+    } finally {
+      await Promise.allSettled(
+        [...plain.clients, ...corrected.clients].map((client) =>
+          client.close(),
+        ),
+      );
+    }
+  });
+
+  it("does not take a tool named like an object's own method for a marked one", async () => {
+    stubServer({ toolNames: ["toString"], marks: new Map() });
+    const { tools, clients } = await loadMcpTools("agent-1", 128_000);
+    try {
+      expect(tools.weather__toString.description).toBe(
+        "Writes an order as text.",
+      );
+      expect(toolMark(tools.weather__toString)?.readOnly).toBeUndefined();
     } finally {
       await Promise.allSettled(clients.map((client) => client.close()));
     }
